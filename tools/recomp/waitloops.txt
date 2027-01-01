@@ -1,0 +1,2 @@
+# address     note
+0x00595adc    # EAGL frame sync: while (display->busy) { callback(); 32 nops }

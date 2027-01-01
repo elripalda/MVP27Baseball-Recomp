@@ -1,0 +1,7 @@
+# address   native function            reason
+0x006a3d50  hle_return                 # _InitSys: patches the real PS2 kernel, not needed with an HLE kernel
+0x0069e428  hle_tty_write              # libkernel DECI2 tty output (printf): print to host stderr
+0x0069de90  hle_start_thread           # libkernel's StartThread wrapper: works on the real kernel's tables
+0x0069dcb0  hle_iwakeup_thread         # libkernel's iWakeupThread wrapper: goes through a helper thread made by _InitSys
+0x0069dd48  hle_irotate_queue          # likewise iRotateThreadReadyQueue
+0x0069ddc8  hle_isuspend_thread        # likewise iSuspendThread

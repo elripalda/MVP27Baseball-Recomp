@@ -1,0 +1,17 @@
+{
+  "minimum": {
+    "os": "Windows 10 or 11, 64-bit",
+    "cpu": "4 cores at 3.4 GHz or more, 2015 or newer (Intel Core i5-6500, AMD Ryzen 3 1300X)",
+    "gpu": "NVIDIA GeForce GTX 1050 Ti or AMD Radeon RX 560, 4 GB, with OpenGL 4.5",
+    "ram": "8 GB",
+    "storage": "12 GB free, SSD recommended"
+  },
+  "recommended": {
+    "os": "Windows 11, 64-bit",
+    "cpu": "6 cores (Intel Core i5-10400, AMD Ryzen 5 3600)",
+    "gpu": "NVIDIA GeForce RTX 2060 Super or AMD Radeon RX 6600, 8 GB",
+    "ram": "16 GB",
+    "storage": "15 GB free on an SSD"
+  },
+  "notes": "Minimum is the Low preset at 720p to 1080p, recommended is High at 1080p to 1440p, both at 60 FPS. These are careful estimates for the first beta."
+}

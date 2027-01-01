@@ -1,0 +1,20 @@
+# your own disc and what is made from it never belong in here
+game/
+generated/
+out*/
+memcards/
+memcards-backup/
+mods/
+textures/
+music/
+Soundtrack/
+screenshots/
+logs/
+cache/
+mvp07.ini
+*.iso
+*.chd
+*.cso
+*.zso
+*.log
+__pycache__/

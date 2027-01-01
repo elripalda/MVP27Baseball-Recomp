@@ -1,0 +1,30 @@
+THE MVP 27 SOUNDTRACK (UNOFFICIAL)
+
+No songs come with the game. These are the ones we play it with. If you have them, put them in this folder:
+
+  Song                     Artist                                    Album
+  Eyes Closed              Imagine Dragons                           LOOM
+  Don't We                 Morgan Wallen                             I'm The Problem
+  So Cold                  Balu Brigada                              Portal
+  Hollows                  Pressa, Bundog                            Press Machine II
+  buzzin                   Max Fry                                   far from perfect
+  Doubt                    Twenty One Pilots                         Blurryface
+  3am                      Łaszewo                                   3am
+  WASTE                    KXLLSWXTCH                                DISORDER
+  Still Waiting            Sum 41                                    Does This Look Infected?
+  Joker And The Thief      Wolfmother                                Wolfmother
+  Who You Foolin           Gunna                                     Drip or Drown 2
+  DOG HOUSE                Drake, Julia Wolf, Yeat                   DOG HOUSE
+  Free Promo               Lil Baby                                  WHAM (Extended Version)
+  Working Man's Song       Morgan Wallen                             I'm The Problem
+  Blue Devils              Trap Dickey                               Blue Devils
+  VeLDÁ                    Bad Bunny, Omar Courtz, Dei V             DeBÍ TiRAR MáS FOToS
+  Nightcrawler             Travis Scott, Swae Lee, Chief Keef        Rodeo
+
+YOUR OWN MUSIC
+
+Any songs you like work too: MP3, FLAC, OGG and WAV. Put them right here, or make a folder for each soundtrack.
+Title, artist, album and cover come from the song's own tags.
+
+They play in the menus and show up in EA Trax, where you can switch each one on or off.
+In the launcher, Audio is where you pick the soundtrack.

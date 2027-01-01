@@ -1,0 +1,19 @@
+MVP 27 COLLEGE BASEBALL: WHOSE WORK IS IN HERE
+
+MVP 2005 recomp by alexsharkey32-cyber
+https://github.com/alexsharkey32-cyber/mvp-2005-recomp-source
+
+His parts stay his. Nothing in this repository puts a license on them or passes on rights to them. If you want to use them, ask him.
+These files come from his source, whole or in part. The number says how much of each file is still the same, line for line:
+
+@FILES@
+
+EVERYTHING ELSE THAT IS OURS
+No license has been chosen for these parts yet. Until there is one, all rights are reserved.
+
+WORK BY OTHERS
+runtime/third_party and the single files named in docs/CREDITS.txt come with their own licenses, which are kept beside them or at their top.
+
+THE GAME AND THE MOD
+MVP 07 NCAA Baseball (c) 2007 Electronic Arts Inc. College Baseball 27 is by @ElChibo. Neither is in this repository.
+All names and logos of schools, conferences, networks and makers belong to their owners.

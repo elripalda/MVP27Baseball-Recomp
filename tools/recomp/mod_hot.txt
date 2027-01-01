@@ -1,0 +1,14 @@
+# Functions the MVP 27 mod changes that run so often that the interpreter is too slow for them. mod_patches.py looks up what a
+# version of the mod changes in them and compiles that in (patches.txt, option mod27).
+# function    what it does, and what the mod changes in it
+0x00432c60    # loaded pictures, look-up by file: the table is at 0x7dd0000 and has 512 places instead of 250
+0x00432d88    # loaded pictures, look-up by name (every draw): the same
+0x00432fb0    # loaded pictures, freeing all of them: the same
+0x006b4bc8    # simulated season: a game's schools are numbers of 16 bits instead of 8
+0x006b8678    # sorting the schedules: the work space is at 0x7de0000 instead of on the stack
+0x006b6bf8    # walking through all games: 55 schedules instead of 41 (14 more conferences)
+0x006b6dd0    # the same
+0x006b6fe0    # the same
+0x006b71b8    # the same
+0x006b7ab0    # the same
+0x006f3580    # ranking the schools: lists of 16-bit numbers

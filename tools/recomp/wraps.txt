@@ -1,0 +1,63 @@
+# address   native wrapper            reason
+0x00644360  hle_cd_delay               # the disc module's waits between drive polls: short
+0x004294d0  hle_field_load              # stadium textures wait until the loading screen's fade has given its video memory back
+0x0042c600  hle_load_font              # more fonts for mods (20 names the game knows but has no files for)
+0x0026def0  hle_nav_set                # the button line: the buttons stand next to each other, the main one first (mods with a nav.txt)
+0x0026e8b0  hle_nav_off                # likewise
+0x0026f518  hle_nav_tick               # likewise, when the game shows or hides one by another way
+0x00202eb8  hle_text_set               # rows of dashes (the box score) stay empty where a mod draws the lines
+0x0076ed10  hle_learn_page             # Learn MVP: a film that is not on the disc is said to be missing, instead of the EA logo without end
+0x001e4410  hle_movie                  # the two movies at the start can be left out (setting intro_movies)
+0x004c85c8  hle_field_point           # where a point of the field is on the screen (labels over players, pitch history): in widescreen
+0x0076fea8  hle_first_screens         # what comes after the title: "names or numbers?" is answered with names until the player chooses in Options
+0x0021cbe0  hle_anim_update        # animations of the menus that a mod marks (see tools/espn/logofit.py) are run through to their last picture at once
+0x00645738  hle_file_table             # the disc's file table: room for all files of a mod with many ballparks
+0x002a93b0  hle_loading_ball           # the ball of the loading screens: round, and where a mod wants it
+0x007a3f50  hle_option_set         # the options pages write a setting: throwing (1) goes into our own settings too
+0x00195458  hle_names_give            # names for the players: the same ones at every start
+0x0063e658  hle_film_time             # a film that the PC is too slow for: runs on instead of standing still
+0x0064ff48  hle_fill                  # memory that is given back is no longer painted green
+0x00490ff8  hle_runner_marks          # the button and the shoe in the windows with the runners in their true shape
+0x0048ff50  hle_window_side         # the window with the runners stands at the right, whoever bats: the score has the left
+0x004d80a8  hle_game_event         # what happens in a game, as the game notes it for itself (ball over the plate, home run, end of an inning): the broadcast's graphics start from it
+0x00237898  hle_timing_a           # EARLY, LATE or PERFECT after a pitch or a swing: also on the broadcast's pitch tracker
+0x00261100  hle_timing_b           # likewise, the other class of it
+0x001ffe18  hle_shape_new          # a picture in a layout: names of more than four letters (a mod's mistake) no longer run over the whole memory
+0x004906f8  hle_windows_wanted     # whether the three windows with the runners are shown: not while the ball is in play, the broadcast draws the bases then
+0x0048fda0  hle_runners               # who is on the bases: of the three windows only one stays, with the runner who is the furthest, and it is drawn inside the broadcast's diamond
+0x00490a70  hle_windows_draw          # the lines and buttons around those windows: not where the broadcast draws its own
+0x001e3a90  hle_layout_open           # a layout of the game comes on, by its name: the broadcast wants to know about the wipes into and out of a replay
+0x00595b70  hle_end_scene         # the end of a frame: its lists go through VU1 ahead of the vblank that starts them (gs_dma.cpp)
+0x002ad8a0  hle_script_replay     # a camera script starts or ends a replay: who runs it, for the broadcast
+0x00458ac0  hle_camera_angle      # how wide the camera sees: a little more of the field, as the player has set it
+0x004c84e0  hle_view_set          # a view gets its matrix from its camera: the photo mode puts its own there
+0x004c7ec8  hle_view_near         # likewise, from how far away on it draws
+0x0049ee48  hle_small_replay      # may a small window with a replay of the swing come up (after a foul ball or a bad swing): no
+0x001e33d0  hle_page_open         # a page of the menus or of the game's screen comes on, by its name (for the log)
+0x0025c388  hle_pitcher_left      # is the pitcher left-handed: asked when the screen of the game is set up; without a pitcher there it jumped to nowhere
+0x0018ea68  hle_man_ready         # may this man play (a page's text asks for the men of both schools): not while his school isn't there yet
+0x0068fe44  hle_strcmp            # two texts compared: the menus do it a hundred thousand times a second
+0x00432d88  hle_picture_by_name   # the loaded pictures, looked up by a name of four letters for every shape that is drawn
+0x001b2038  hle_starter_set          # a game is set up: the man whose turn it is to start, if that place is empty the next
+0x001995d8  hle_starters_two         # likewise, which hand both starters throw with
+0x0015cdb0  hle_songs_count          # the Jukebox: how many songs there are (the player's own come first, see soundtrack.cpp)
+0x0015cdb8  hle_songs_get            # likewise, one of them
+0x0015ce68  hle_songs_info           # likewise, its artist, title and album
+0x001465f8  hle_music_volume        # likewise, how loud the music is
+0x001466f0  hle_songs_open           # likewise, the file it is in
+0x0015d9b8  hle_songs_on             # likewise, a song is switched on
+0x0015daf0  hle_songs_off            # likewise, off
+0x0015d7a8  hle_songs_all            # likewise, the list as the game sets it up
+0x0015dc60  hle_songs_load           # likewise, the list as a save has it
+0x007710e8  hle_songs_line           # the Jukebox page: its bar stands on another line; the album of any of the player's songs is shown, not only that of the first line
+0x00643830  hle_shape_name           # a picture's list of things: never walked for ever, the Bat Rack page once stood still in it
+0x0039ea40  hle_pitch_begins         # the other side's pitcher begins his delivery: after a skip between pitches he stands on the mound for a moment first
+0x005166e8  hle_pad_read           # the game reads a controller (scePadRead): it gets the newest state, and the time of every press is kept
+0x00320338  hle_swing_read       # the buttons for a swing: with the reticle (Zone, Beta) the stick no longer says how hard he swings (pci.cpp)
+0x00321e68  hle_swing            # what comes of a swing: with the reticle it is worked out in pci.cpp; else, and for the computer, the game does it
+0x004624c8  hle_camera_step           # the camera of the game moves on by a step: the views of our own (settings pitching_camera, batting_camera) take its place there
+0x00320b78  hle_bat_control      # which batting control: with the reticle (Zone, Beta) always the button, whatever the player has set in the game (pci.cpp)
+0x00108200  hle_message_later         # players and the pitch meter send themselves a message in so many steps: more of them above 60 pictures a second (sim_rate.cpp)
+0x004ce750  hle_draw_man         # a man on the field is drawn: with the pitching view from behind the batter nobody stands before the camera (camera.cpp)
+0x00237180  hle_meter_a            # where the meter of the classic pitching stands: below the score bug
+0x002609c8  hle_meter_b            # likewise, the other class of it

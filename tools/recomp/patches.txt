@@ -1,0 +1,62 @@
+# Optional code patches, compiled in but switched at runtime.
+# address     new-word    option     note
+0x00460f10    =g_ws_aspect var      # lui  $at, hi(16/9): projection aspect in widescreen
+0x00460f14    =g_ws_aspect var      # ori
+0x00460ec8    =g_ws_xscale var      # lui  $at, hi(4/3): horizontal factor in widescreen
+0x00460ecc    =g_ws_xscale var      # ori
+0x004c864c    =g_ws_aspect var      # camera setup
+0x004c8650    =g_ws_aspect var      # ori
+0x001efc74    0x24020000  widescreen # 16:9 menu art was never shipped: keep the 4:3 art
+0x001eebe8    0x24020000  widescreen # 16:9 menu art was never shipped: keep the 4:3 art
+0x001ee930    0x24020000  widescreen # 16:9 menu art was never shipped: keep the 4:3 art
+0x001eed60    0x24020000  widescreen # 16:9 menu art was never shipped: keep the 4:3 art
+0x004bc784    0xae310208  widescreen # DisplaySettings: widescreen flag (+0x208) = non-zero
+0x004bde94    0xae310208  widescreen # DisplaySettings: widescreen flag (+0x208) = non-zero
+# +0x208 alone is an unfinished 1280x720 mode (pictures and text laid out 960 wide); with +0x20c set too it is 16:9 at the normal size
+0x004bc788    0xae31020c  widescreen # DisplaySettings: 16:9 at the normal picture size
+0x004bde9c    0xae31020c  widescreen # likewise
+# the chosen row of a menu used to fade between its two colours, twice a second: it now keeps the second one
+0x00204184    0x44800000  widescreen # mtc1 $zero, $f0: the phase
+0x0020418c    0x24620001  widescreen # addiu $v0, $v1, 1: never the second half
+# the sign-in to EA's servers, which are gone, is not offered at every start (names or numbers: see hle_first_screens)
+0x00770320    0x24030001  widescreen # li $v1, 1 instead of the flag "silent login was asked"
+0x007ca90c    0x2407ffff  widescreen # main menu: no "Sign In" button (li $a3, -1 instead of its text)
+# the console's 32 MB were used up by a second mini game in one session (it had no memory for a player and stopped). There is room for four times as much here, and the MVP 27 mod uses it the same way
+0x0010019c    0x3c0507f0  bigmem     # lui $a1: the main thread's stack at 0x07f00000 instead of 0x01ff0000
+0x001001a0    0x3c060010  bigmem     # lui $a2: 1 MB of it
+0x001045f0    0x3c0307da  bigmem     # lui $v1: the game's own memory reaches up to 0x07dac000
+# game modes: the fifth row asks whether to go online. The MVP 27 mod has five rows only, its fifth is the scenario editor (option modrows: the mod is on)
+0x0076e560    0x24030063  modrows # li $v1, 99 instead of 4
+# the mod's rosters have 35 men: putting a rotation together, the list of pitchers began at the 33rd of them (the best was chosen twice, places stayed empty)
+0x006c9550    0x27b3008c  modrows # addiu $s3, $sp, 140 instead of 128 (as its version 1.0.8 has it)
+# Changes of the MVP 27 mod in functions that run all the time (option mod27): only used when the player added the mod from its
+# disc image and it has exactly these instructions there (runtime/src/ee_interp.cpp); everything else the mod changed is
+# interpreted from the player's image. For a new version of the mod: tools/recomp/mod_patches.py
+# ---- made by mod_patches.py from mod_hot.txt (do not edit) ----
+0x00432c74    0x3c1207dd  mod27      # loaded pictures, look-up by file: the table is at 0x7dd0000 and has 512 places instead of 250
+0x00432ca0    0x2a220200  mod27      # ...
+0x00432d9c    0x3c1507dd  mod27      # loaded pictures, look-up by name (every draw): the same
+0x00432e1c    0x2a820200  mod27      # ...
+0x00432fd4    0x3c1107dd  mod27      # loaded pictures, freeing all of them: the same
+0x00432fd8    0x2402003c  mod27      # ...
+0x00432ff4    0x2a420200  mod27      # ...
+0x00433010    0x2a420200  mod27      # ...
+0x006b4c88    0x94420000  mod27      # simulated season: a game's schools are numbers of 16 bits instead of 8
+0x006b4ce8    0x94420004  mod27      # ...
+0x006b4d20    0x9442000c  mod27      # ...
+0x006b8690    0x3c1107de  mod27      # sorting the schedules: the work space is at 0x7de0000 instead of on the stack
+0x006b8738    0x3c0307de  mod27      # ...
+0x006b6d74    0x28430037  mod27      # walking through all games: 55 schedules instead of 41 (14 more conferences)
+0x006b6d80    0x28830037  mod27      # ...
+0x006b6f80    0x28430037  mod27      # the same
+0x006b6f8c    0x28830037  mod27      # ...
+0x006b715c    0x28430037  mod27      # the same
+0x006b7168    0x28830037  mod27      # ...
+0x006b7334    0x28430037  mod27      # the same
+0x006b7340    0x28830037  mod27      # ...
+0x006b7d44    0x28430037  mod27      # the same
+0x006b7d50    0x28830037  mod27      # ...
+0x006f35d8    0x00115040  mod27      # ranking the schools: lists of 16-bit numbers
+0x006f3638    0xa4680000  mod27      # ...
+0x006f36cc    0xa4c20000  mod27      # ...
+0x006f36dc    0x24c60002  mod27      # ...

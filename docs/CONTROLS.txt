@@ -1,0 +1,60 @@
+MVP 27 COLLEGE BASEBALL: THE BUTTONS ON THE FIELD
+Settings > Controls > Control Style. Xbox: Cross = A, Circle = B, Square = X, Triangle = Y, L1 = LB, R1 = RB, L2 = LT, R2 = RT.
+The menus are the same in both styles. Every button and key can be changed on the Controls page.
+
+                          MVP 07                               THE SHOW
+BATTING
+Swing                     Cross                                Cross
+Power swing               Left stick up + Cross *              Square
+Contact swing             Left stick down + Cross *            Circle
+Check swing               tap Cross                            tap the swing button
+Bunt                      R3                                   Triangle
+Aim                       Left stick                           Left stick
+BATTING WITH "ZONE (BETA)" (Settings > Hitting > Hitting Style)
+Move the reticle          Left stick                           Left stick
+Swing                     Cross (always a full swing)          Cross (always a full swing)
+Power swing               hold R2 + Cross                      Square
+Contact swing             hold L2 + Cross                      Circle
+Your own starting point   L3                                   L3
+BEFORE THE PITCH, WITH MEN ON BASE
+All runners steal         L1                                   L2
+Longer lead               Right stick up                       L1 (or right stick up)
+Shorter lead              Right stick down                     R1 (or right stick down)
+One runner                Circle / Triangle / Square (1st /    hold R2 + Circle / Triangle / Square,
+                          2nd / 3rd), then D-pad to a base     then D-pad to a base
+WHILE THE BALL IS IN PLAY, RUNNING
+All advance / return      L1 / R1                              L1 (or L2) / R1
+Slides                    Right stick                          Right stick: up head first, down feet first,
+                                                               left / right hook slide
+PITCHING
+Choose the pitch          Cross Circle Square Triangle R1      the same
+Aim                       Left stick                           Left stick
+Pickoff                   L1 + Circle / Triangle / Square      L2 + Circle / Triangle / Square
+Pitchout                  L1 + Cross                           L1 + Cross
+Intentional walk          L1 + R3                              L1 + Circle
+Manager's menus           hold L2                              hold Create / View (Select)
+Hide the signs            hold R2                              hold R2
+Ask Kyle                  L3                                   L3
+FIELDING
+Throw home 1st 2nd 3rd    Cross Circle Triangle Square         the same
+Cutoff man                R2                                   L1
+Next fielder              L1                                   L2
+Dive                      Right stick left / right             R2 (to the side you run to; standing or
+                                                               running down: a sliding catch), or right stick down
+Jump, climb the wall      Right stick up                       R1, or right stick up
+Hustle                    R1                                   L3
+Fake throw                R1 with the ball                     R1 with the ball
+
+* with the batting control "Classic". In "Zone Hitting" and "Load and Fire" MVP 07 has them on the triggers.
+With "Load and Fire" a controller swings with the right stick in the MVP 07 style: down, then up. The keyboard and The Show style always
+swing with the buttons.
+
+What The Show has and this game does not, so it has no button: slide step, looking at the runner, stepping off the mound, stopping a runner between
+the bases, guess pitch, the wheel on the D-pad (time out, defense shifts), pitch history on R2.
+
+KEYBOARD (the layout follows MVP Baseball 2004 for the PC)
+J K L I          Square, Cross, Circle, Triangle: throws to 3rd, home, 1st, 2nd
+W A S D          left stick            Arrow keys     D-pad
+Number pad 8 2 4 6   right stick       Q E   L1 R1    U O   L2 R2     F R   L3 R3
+P                Start                 Backspace      Select          Tab   fast forward
+In the game's menus Enter confirms and Esc goes back; on the field Esc pauses. F1 opens the settings, F12 takes a screenshot, F9 is the photo mode.

@@ -1,0 +1,3534 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "MVP 27 College Baseball",
+  "repo": "elripalda/MVP27Baseball-Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your disc image of MVP 07 NCAA Baseball for PlayStation 2, USA, SLUS-21582 (.iso, .chd, .cso or .zso)",
+      "help": "The original, unchanged disc. College Baseball 27 comes with this game and is added by itself.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso",
+            "chd",
+            "cso",
+            "zso",
+            "bin",
+            "img"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "SLUS-21582"
+        ]
+      },
+      "dumps": [
+        {
+          "name": "USA",
+          "size": 4300275712,
+          "crc32": "9a9c2fc9"
+        }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": [
+      "MVP27.exe"
+    ],
+    "args": [
+      "--prepare",
+      "--game={input:game}"
+    ],
+    "label": "College Baseball 27, put together with your disc",
+    "done": [
+      "{data}/mods/mvp27/pack.txt",
+      "{data}/game/SLUS_215.82"
+    ]
+  },
+  "start": {
+    "program": [
+      "MVP27.exe"
+    ],
+    "args": [
+      "--game={input:game}",
+      "--play"
+    ],
+    "opens": "game"
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/mvp07.ini"
+        }
+      ]
+    }
+  ],
+  "saves": [
+    "{data}/memcards/",
+    "{data}/jukebox.txt"
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{data}/memcards"
+      }
+    ],
+    "backups": [
+      {
+        "path": "{data}/memcards-backup"
+      }
+    ],
+    "mods": [
+      {
+        "path": "{data}/mods"
+      }
+    ],
+    "soundtrack": [
+      {
+        "path": "{data}/Soundtrack"
+      }
+    ],
+    "screenshots": [
+      {
+        "path": "{data}/screenshots"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}/logs"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "soundtrack",
+      "label": "Open Soundtrack Folder",
+      "help": "Put a folder with your own songs in there. They play in the menus.",
+      "open": "soundtrack"
+    },
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "help": "Each mod is a folder of its own.",
+      "open": "mods"
+    },
+    {
+      "id": "saves",
+      "label": "Open Saves Folder",
+      "help": "The memory card, one folder for each save.",
+      "open": "saves"
+    },
+    {
+      "id": "screenshots",
+      "label": "Open Screenshots Folder",
+      "help": "Pictures you took with F12 and Photo Mode.",
+      "open": "screenshots"
+    }
+  ],
+  "exit_codes": {
+    "20": "It couldn't find your disc image. Choose it again on this page.",
+    "21": "Your disc image can't be used. It has to be the original, unchanged MVP 07 NCAA Baseball for PlayStation 2, USA version (SLUS-21582).",
+    "22": "There is not enough free space on this drive. The game needs about 2.5 GB more.",
+    "23": "The game can't write to its own folder. Is the drive full or write-protected?",
+    "24": "Files of the game are missing or damaged. Install it again.",
+    "25": "The game couldn't open its window. Install the newest driver for your graphics card."
+  },
+  "looks": {
+    "graphics": "opengl",
+    "lines": 448
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "opengl": "3.3"
+      }
+    },
+    "minimum": {
+      "os": "Windows 10 or 11, 64-bit",
+      "cpu": "4 cores at 3.4 GHz or more, 2015 or newer (Intel Core i5-6500, AMD Ryzen 3 1300X)",
+      "gpu": "NVIDIA GeForce GTX 1050 Ti or AMD Radeon RX 560, 4 GB, with OpenGL 4.5",
+      "ram": "8 GB",
+      "storage": "12 GB free, SSD recommended"
+    },
+    "recommended": {
+      "os": "Windows 11, 64-bit",
+      "cpu": "6 cores (Intel Core i5-10400, AMD Ryzen 5 3600)",
+      "gpu": "NVIDIA GeForce RTX 2060 Super or AMD Radeon RX 6600, 8 GB",
+      "ram": "16 GB",
+      "storage": "15 GB free on an SSD"
+    },
+    "notes": "Minimum is the Low preset at 720p to 1080p, recommended is High at 1080p to 1440p, both at 60 FPS. These are careful estimates for the first beta."
+  },
+  "settings": [
+    {
+      "id": "resolution",
+      "label": "Resolution",
+      "help": "How finely the game is drawn. Automatic matches your window or screen.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "resolution": "0"
+          }
+        },
+        {
+          "label": "1280 x 720",
+          "set": {
+            "resolution": "1"
+          }
+        },
+        {
+          "label": "1920 x 1080",
+          "set": {
+            "resolution": "2"
+          }
+        },
+        {
+          "label": "2560 x 1440",
+          "set": {
+            "resolution": "3"
+          }
+        },
+        {
+          "label": "3840 x 2160 (4K)",
+          "set": {
+            "resolution": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "resolution": "0"
+      }
+    },
+    {
+      "id": "display_mode",
+      "label": "Display Mode",
+      "help": "Big Picture mode always starts in fullscreen.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Window",
+          "set": {
+            "fullscreen": "0"
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "fullscreen": "1",
+            "fs_exclusive": "0"
+          }
+        },
+        {
+          "label": "Exclusive Fullscreen",
+          "set": {
+            "fullscreen": "1",
+            "fs_exclusive": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "fullscreen": "0",
+        "fs_exclusive": "0"
+      }
+    },
+    {
+      "id": "window_size",
+      "label": "Window Size",
+      "help": "The size of the window when the game is not in fullscreen.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "1280 x 720",
+          "set": {
+            "window_size": "0"
+          }
+        },
+        {
+          "label": "1600 x 900",
+          "set": {
+            "window_size": "1"
+          }
+        },
+        {
+          "label": "1920 x 1080",
+          "set": {
+            "window_size": "2"
+          }
+        },
+        {
+          "label": "2560 x 1440",
+          "set": {
+            "window_size": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "window_size": "1"
+      },
+      "when": {
+        "fullscreen": "0"
+      }
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "help": "Avoids tearing. Off gives the lowest input lag.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "vsync": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "vsync": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "vsync": "0"
+      }
+    },
+    {
+      "id": "fps_limit",
+      "label": "Frame Rate Limit",
+      "help": "60 is what the game was made for. More is experimental: smoother, but some animations may not look right yet.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "30",
+          "set": {
+            "fps_limit": "30"
+          }
+        },
+        {
+          "label": "60",
+          "set": {
+            "fps_limit": "60"
+          }
+        },
+        {
+          "label": "120 (Experimental)",
+          "set": {
+            "fps_limit": "120"
+          }
+        },
+        {
+          "label": "144 (Experimental)",
+          "set": {
+            "fps_limit": "144"
+          }
+        },
+        {
+          "label": "Match My Display (Experimental)",
+          "set": {
+            "fps_limit": "-1"
+          }
+        },
+        {
+          "label": "Unlimited (Experimental)",
+          "set": {
+            "fps_limit": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "fps_limit": "60"
+      }
+    },
+    {
+      "id": "preset",
+      "label": "Graphics Preset",
+      "help": "Sets the options below in one go. Until you choose something here, the game picks what suits your graphics card.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Low",
+          "set": {
+            "resolution": "1",
+            "aa": "1",
+            "aniso": "4",
+            "sharpen": "0",
+            "texture_quality": "1",
+            "shadow_quality": "0",
+            "shade_quality": "0",
+            "field_detail": "0",
+            "background_blur": "0",
+            "round": "0"
+          }
+        },
+        {
+          "label": "Medium",
+          "set": {
+            "resolution": "2",
+            "aa": "4",
+            "aniso": "8",
+            "sharpen": "0",
+            "texture_quality": "2",
+            "shadow_quality": "1",
+            "shade_quality": "1",
+            "field_detail": "1",
+            "background_blur": "1",
+            "round": "1"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "resolution": "0",
+            "aa": "3",
+            "aniso": "16",
+            "sharpen": "5",
+            "texture_quality": "2",
+            "shadow_quality": "2",
+            "shade_quality": "2",
+            "field_detail": "1",
+            "background_blur": "1",
+            "round": "1"
+          }
+        },
+        {
+          "label": "Ultra",
+          "set": {
+            "resolution": "4",
+            "aa": "5",
+            "aniso": "16",
+            "sharpen": "10",
+            "texture_quality": "3",
+            "shadow_quality": "3",
+            "shade_quality": "3",
+            "field_detail": "2",
+            "background_blur": "1",
+            "round": "1"
+          }
+        },
+        {
+          "label": "Custom",
+          "set": {}
+        }
+      ],
+      "defaults": {
+        "resolution": "0",
+        "aa": "3",
+        "aniso": "16",
+        "sharpen": "0",
+        "texture_quality": "2",
+        "shadow_quality": "2",
+        "shade_quality": "2",
+        "field_detail": "1",
+        "background_blur": "1",
+        "round": "1"
+      }
+    },
+    {
+      "id": "aa",
+      "label": "Anti-Aliasing",
+      "help": "Smooths jagged edges. SMAA is light. Supersampling looks the cleanest and costs the most.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "aa": "0"
+          }
+        },
+        {
+          "label": "FXAA",
+          "set": {
+            "aa": "1"
+          }
+        },
+        {
+          "label": "FXAA High Quality",
+          "set": {
+            "aa": "2"
+          }
+        },
+        {
+          "label": "SMAA",
+          "set": {
+            "aa": "4"
+          }
+        },
+        {
+          "label": "Supersampling",
+          "set": {
+            "aa": "3"
+          }
+        },
+        {
+          "label": "Supersampling + SMAA",
+          "set": {
+            "aa": "5"
+          }
+        }
+      ],
+      "defaults": {
+        "aa": "3"
+      }
+    },
+    {
+      "id": "auto_quality",
+      "label": "Automatic Quality",
+      "help": "Lowers Supersampling a little when the graphics card can't keep up.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "auto_quality": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "auto_quality": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "auto_quality": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "texture_quality",
+      "label": "Texture Quality",
+      "help": "The size of uniforms, logos and ballparks. Low and Medium are for cards with little memory.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Low",
+          "set": {
+            "texture_quality": "0"
+          }
+        },
+        {
+          "label": "Medium",
+          "set": {
+            "texture_quality": "1"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "texture_quality": "2"
+          }
+        },
+        {
+          "label": "Ultra",
+          "set": {
+            "texture_quality": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "texture_quality": "2"
+      }
+    },
+    {
+      "id": "shadow_quality",
+      "label": "Shadow Quality",
+      "help": "How fine and soft the shadows are.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Low",
+          "set": {
+            "shadow_quality": "0"
+          }
+        },
+        {
+          "label": "Medium",
+          "set": {
+            "shadow_quality": "1"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "shadow_quality": "2"
+          }
+        },
+        {
+          "label": "Ultra",
+          "set": {
+            "shadow_quality": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "shadow_quality": "2"
+      }
+    },
+    {
+      "id": "shade_quality",
+      "label": "Ambient Shading",
+      "help": "The soft shade where things meet.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "shade_quality": "0"
+          }
+        },
+        {
+          "label": "Medium",
+          "set": {
+            "shade_quality": "1"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "shade_quality": "2"
+          }
+        },
+        {
+          "label": "Ultra",
+          "set": {
+            "shade_quality": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "shade_quality": "2"
+      }
+    },
+    {
+      "id": "field_detail",
+      "label": "Field Detail",
+      "help": "Blades of grass and crumbs of dirt.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Low",
+          "set": {
+            "field_detail": "0"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "field_detail": "1"
+          }
+        },
+        {
+          "label": "Ultra",
+          "set": {
+            "field_detail": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "field_detail": "1"
+      }
+    },
+    {
+      "id": "crowd",
+      "label": "Crowd",
+      "help": "Lively fills the stands with people in the colors of the two schools.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Classic",
+          "set": {
+            "crowd": "0"
+          }
+        },
+        {
+          "label": "Lively",
+          "set": {
+            "crowd": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "crowd": "1"
+      }
+    },
+    {
+      "id": "aniso",
+      "label": "Anisotropic Filtering",
+      "help": "Keeps the field and signs sharp in the distance.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "aniso": "0"
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "aniso": "2"
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "aniso": "4"
+          }
+        },
+        {
+          "label": "8x",
+          "set": {
+            "aniso": "8"
+          }
+        },
+        {
+          "label": "16x",
+          "set": {
+            "aniso": "16"
+          }
+        }
+      ],
+      "defaults": {
+        "aniso": "16"
+      },
+      "advanced": true
+    },
+    {
+      "id": "sharpen",
+      "label": "Sharpening",
+      "help": "Brings out fine detail in the finished picture.",
+      "group": "Graphics",
+      "slider": {
+        "key": "sharpen",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "sharpen": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "round",
+      "label": "Rounder Players",
+      "help": "Smooths the outlines of players, caps and gloves.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "round": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "round": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "round": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "gpu_api",
+      "label": "Graphics API",
+      "help": "OpenGL has the new lighting, grass and uniforms. Vulkan is plainer, for PCs where OpenGL gives trouble.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "gpu_api": "0"
+          }
+        },
+        {
+          "label": "OpenGL",
+          "set": {
+            "gpu_api": "1"
+          }
+        },
+        {
+          "label": "Vulkan",
+          "set": {
+            "gpu_api": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "gpu_api": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "frameskip",
+      "label": "Frame Skip",
+      "help": "Automatic skips drawing a frame only when the PC falls behind.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "frameskip": "0"
+          }
+        },
+        {
+          "label": "Automatic",
+          "set": {
+            "frameskip": "1"
+          }
+        },
+        {
+          "label": "Draw 1 of 2",
+          "set": {
+            "frameskip": "2"
+          }
+        },
+        {
+          "label": "Draw 1 of 3",
+          "set": {
+            "frameskip": "3"
+          }
+        },
+        {
+          "label": "Draw 1 of 4",
+          "set": {
+            "frameskip": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "frameskip": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "show_fps",
+      "label": "FPS Counter",
+      "help": "The frame rate in a corner of the picture.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "show_fps": "0"
+          }
+        },
+        {
+          "label": "Simple",
+          "set": {
+            "show_fps": "1"
+          }
+        },
+        {
+          "label": "Detailed",
+          "set": {
+            "show_fps": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "show_fps": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "fps_corner",
+      "label": "Counter Position",
+      "help": "The corner the FPS counter sits in.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Top Left",
+          "set": {
+            "fps_corner": "0"
+          }
+        },
+        {
+          "label": "Top Right",
+          "set": {
+            "fps_corner": "1"
+          }
+        },
+        {
+          "label": "Bottom Left",
+          "set": {
+            "fps_corner": "2"
+          }
+        },
+        {
+          "label": "Bottom Right",
+          "set": {
+            "fps_corner": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "fps_corner": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "sim_timing",
+      "label": "Game Timing",
+      "help": "Real-Time keeps the game's speed the same at any frame rate. Classic follows the frame rate, as on the PS2.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Classic",
+          "set": {
+            "sim_timing": "0"
+          }
+        },
+        {
+          "label": "Real-Time",
+          "set": {
+            "sim_timing": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "sim_timing": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "draw_thread",
+      "label": "Graphics Thread",
+      "help": "Draws on a processor core of its own, for a steadier frame rate.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "draw_thread": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "draw_thread": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "draw_thread": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "tex_replace",
+      "label": "HD Textures",
+      "help": "The new menus, logos and graphics. Off shows the 2007 originals.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "tex_replace": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "tex_replace": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "tex_replace": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "scorebug",
+      "label": "Broadcast Look",
+      "help": "The score bug, player cards and transitions. Classic Presentation is the look of 2006 to 2010.",
+      "group": "Broadcast",
+      "choices": [
+        {
+          "label": "Modern",
+          "set": {
+            "scorebug": "0"
+          }
+        },
+        {
+          "label": "Classic Presentation",
+          "set": {
+            "scorebug": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "scorebug": "0"
+      }
+    },
+    {
+      "id": "ticker",
+      "label": "ESPN Ticker",
+      "help": "Scores, standings and the count at the lower edge.",
+      "group": "Broadcast",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "ticker": "0"
+          }
+        },
+        {
+          "label": "Between Innings",
+          "set": {
+            "ticker": "1"
+          }
+        },
+        {
+          "label": "Always",
+          "set": {
+            "ticker": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "ticker": "1"
+      }
+    },
+    {
+      "id": "theme",
+      "label": "Broadcast Theme",
+      "help": "The theme plays before the game, between innings and after the last out.",
+      "group": "Broadcast",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "theme": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "theme": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "theme": "1"
+      }
+    },
+    {
+      "id": "theme_volume",
+      "label": "Theme Volume",
+      "help": "How loud the theme is.",
+      "group": "Broadcast",
+      "slider": {
+        "key": "theme_volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "theme_volume": "75"
+      },
+      "when": {
+        "theme": "1"
+      }
+    },
+    {
+      "id": "intro_movies",
+      "label": "EA Sports Intro",
+      "help": "The short intro when the game starts. Any button skips it.",
+      "group": "Broadcast",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "intro_movies": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "intro_movies": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "intro_movies": "1"
+      }
+    },
+    {
+      "id": "lighting",
+      "label": "Enhanced Lighting",
+      "help": "The light on the ballpark. Realistic has the natural colors of a camera at the game.",
+      "group": "Ballpark",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "lighting": "0"
+          }
+        },
+        {
+          "label": "Realistic",
+          "set": {
+            "lighting": "4"
+          }
+        },
+        {
+          "label": "Broadcast",
+          "set": {
+            "lighting": "1"
+          }
+        },
+        {
+          "label": "Vivid",
+          "set": {
+            "lighting": "2"
+          }
+        },
+        {
+          "label": "Cinematic",
+          "set": {
+            "lighting": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "lighting": "4"
+      }
+    },
+    {
+      "id": "hour",
+      "label": "Time of Day",
+      "help": "For Exhibition the Select Stadium page decides.",
+      "group": "Ballpark",
+      "choices": [
+        {
+          "label": "Day",
+          "set": {
+            "hour": "0"
+          }
+        },
+        {
+          "label": "Evening",
+          "set": {
+            "hour": "1"
+          }
+        },
+        {
+          "label": "Night",
+          "set": {
+            "hour": "2"
+          }
+        },
+        {
+          "label": "Mixed",
+          "set": {
+            "hour": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "hour": "3"
+      }
+    },
+    {
+      "id": "weather",
+      "label": "Weather",
+      "help": "For Exhibition the Select Stadium page decides. Dynasty games have the weather of their region.",
+      "group": "Ballpark",
+      "choices": [
+        {
+          "label": "Clear",
+          "set": {
+            "weather": "0"
+          }
+        },
+        {
+          "label": "Overcast",
+          "set": {
+            "weather": "1"
+          }
+        },
+        {
+          "label": "Fog",
+          "set": {
+            "weather": "2"
+          }
+        },
+        {
+          "label": "Rain",
+          "set": {
+            "weather": "3"
+          }
+        },
+        {
+          "label": "Mixed",
+          "set": {
+            "weather": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "weather": "4"
+      }
+    },
+    {
+      "id": "time_passes",
+      "label": "Time Passes",
+      "help": "An afternoon game can end under the lights.",
+      "group": "Ballpark",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "time_passes": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "time_passes": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "time_passes": "1"
+      }
+    },
+    {
+      "id": "cloud_shadows",
+      "label": "Cloud Shadows",
+      "help": "Shadows of clouds drift over the field on clear days.",
+      "group": "Ballpark",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "cloud_shadows": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "cloud_shadows": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "cloud_shadows": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "lamp_glow",
+      "label": "Tower Light Glow",
+      "help": "The halo around the stadium lights at night.",
+      "group": "Ballpark",
+      "slider": {
+        "key": "lamp_glow",
+        "min": 0,
+        "max": 200,
+        "step": 10,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "lamp_glow": "40"
+      },
+      "advanced": true
+    },
+    {
+      "id": "background_blur",
+      "label": "Background Blur",
+      "help": "The camera focuses on the pitcher and the field, the stands go soft.",
+      "group": "Ballpark",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "background_blur": "0"
+          }
+        },
+        {
+          "label": "Batting",
+          "set": {
+            "background_blur": "1"
+          }
+        },
+        {
+          "label": "Batting and Pitching",
+          "set": {
+            "background_blur": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "background_blur": "1"
+      }
+    },
+    {
+      "id": "bokeh",
+      "label": "Bokeh Size",
+      "help": "How far out of focus the background is.",
+      "group": "Ballpark",
+      "choices": [
+        {
+          "label": "Small",
+          "set": {
+            "bokeh": "0"
+          }
+        },
+        {
+          "label": "Medium",
+          "set": {
+            "bokeh": "1"
+          }
+        },
+        {
+          "label": "Large",
+          "set": {
+            "bokeh": "2"
+          }
+        },
+        {
+          "label": "Extra Large",
+          "set": {
+            "bokeh": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "bokeh": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "film_look",
+      "label": "Picture Look",
+      "help": "A color style for the ballpark. The scoreboard keeps its own colors.",
+      "group": "Image",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "film_look": "0"
+          }
+        },
+        {
+          "label": "Film",
+          "set": {
+            "film_look": "1"
+          }
+        },
+        {
+          "label": "Vivid",
+          "set": {
+            "film_look": "2"
+          }
+        },
+        {
+          "label": "Classic TV",
+          "set": {
+            "film_look": "3"
+          }
+        },
+        {
+          "label": "Golden Hour",
+          "set": {
+            "film_look": "4"
+          }
+        },
+        {
+          "label": "Cool",
+          "set": {
+            "film_look": "5"
+          }
+        },
+        {
+          "label": "Black and White",
+          "set": {
+            "film_look": "6"
+          }
+        }
+      ],
+      "defaults": {
+        "film_look": "0"
+      }
+    },
+    {
+      "id": "film_amount",
+      "label": "Look Strength",
+      "help": "How much of the picture look is mixed in.",
+      "group": "Image",
+      "slider": {
+        "key": "film_amount",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "film_amount": "100"
+      }
+    },
+    {
+      "id": "vignette",
+      "label": "Vignette",
+      "help": "Darkens the corners, as a camera lens does.",
+      "group": "Image",
+      "slider": {
+        "key": "vignette",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "vignette": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "grain",
+      "label": "Film Grain",
+      "help": "Fine moving grain over the ballpark.",
+      "group": "Image",
+      "slider": {
+        "key": "grain",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "grain": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "brightness",
+      "label": "Brightness",
+      "help": "Adds or removes light evenly.",
+      "group": "Image",
+      "slider": {
+        "key": "brightness",
+        "min": -50,
+        "max": 50,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "brightness": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "contrast",
+      "label": "Contrast",
+      "help": "The distance between dark and bright.",
+      "group": "Image",
+      "slider": {
+        "key": "contrast",
+        "min": 50,
+        "max": 150,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "contrast": "100"
+      },
+      "advanced": true
+    },
+    {
+      "id": "saturation",
+      "label": "Saturation",
+      "help": "How strong the colors are.",
+      "group": "Image",
+      "slider": {
+        "key": "saturation",
+        "min": 0,
+        "max": 200,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "saturation": "100"
+      },
+      "advanced": true
+    },
+    {
+      "id": "gamma",
+      "label": "Gamma",
+      "help": "Brightens or darkens the mid-tones.",
+      "group": "Image",
+      "slider": {
+        "key": "gamma",
+        "min": 50,
+        "max": 200,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "gamma": "100"
+      },
+      "advanced": true
+    },
+    {
+      "id": "crt",
+      "label": "Retro Effect",
+      "help": "Imitates a TV of the era.",
+      "group": "Image",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "crt": "0"
+          }
+        },
+        {
+          "label": "Scanlines",
+          "set": {
+            "crt": "1"
+          }
+        },
+        {
+          "label": "CRT Screen",
+          "set": {
+            "crt": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "crt": "0"
+      }
+    },
+    {
+      "id": "pitching_camera",
+      "label": "Pitching Camera",
+      "help": "Broadcast stands further back. Behind the Batter shows the pitch come in.",
+      "group": "Camera",
+      "choices": [
+        {
+          "label": "Original",
+          "set": {
+            "pitching_camera": "0"
+          }
+        },
+        {
+          "label": "Broadcast",
+          "set": {
+            "pitching_camera": "1"
+          }
+        },
+        {
+          "label": "Behind the Batter",
+          "set": {
+            "pitching_camera": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "pitching_camera": "0"
+      }
+    },
+    {
+      "id": "batting_camera",
+      "label": "Batting Camera",
+      "help": "The strike zone from close by, or the original.",
+      "group": "Camera",
+      "choices": [
+        {
+          "label": "Original",
+          "set": {
+            "batting_camera": "0"
+          }
+        },
+        {
+          "label": "Strike Zone",
+          "set": {
+            "batting_camera": "1"
+          }
+        },
+        {
+          "label": "Strike Zone 2",
+          "set": {
+            "batting_camera": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "batting_camera": "0"
+      }
+    },
+    {
+      "id": "camera_back",
+      "label": "Field of View",
+      "help": "How much of the field is on the picture, with every camera.",
+      "group": "Camera",
+      "choices": [
+        {
+          "label": "Original",
+          "set": {
+            "camera_back": "0"
+          }
+        },
+        {
+          "label": "A Little Wider",
+          "set": {
+            "camera_back": "1"
+          }
+        },
+        {
+          "label": "Wider",
+          "set": {
+            "camera_back": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "camera_back": "1"
+      }
+    },
+    {
+      "id": "hit_style",
+      "label": "Hitting Style",
+      "help": "Zone (Beta): move a reticle to where the ball will cross the plate and swing in time.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Classic",
+          "set": {
+            "hit_style": "0"
+          }
+        },
+        {
+          "label": "Zone (Beta)",
+          "set": {
+            "hit_style": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "hit_style": "0"
+      }
+    },
+    {
+      "id": "swing_feedback",
+      "label": "Swing Feedback",
+      "help": "A word beside the strike zone says how your swing was.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "swing_feedback": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "swing_feedback": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "swing_feedback": "1"
+      }
+    },
+    {
+      "id": "strike_zone",
+      "label": "Strike Zone",
+      "help": "How solid the strike zone and the ring for your guess are. 0 hides them.",
+      "group": "Hitting",
+      "slider": {
+        "key": "strike_zone",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "strike_zone": "85"
+      }
+    },
+    {
+      "id": "skip_pitch",
+      "label": "Skip Between Pitches",
+      "help": "After a pitch, Cross goes straight to the next one.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "skip_pitch": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "skip_pitch": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "skip_pitch": "1"
+      }
+    },
+    {
+      "id": "pci_mode",
+      "label": "Reticle Movement",
+      "help": "Standard springs back when you let go. Fixed stays where you leave it.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Standard",
+          "set": {
+            "pci_mode": "0"
+          }
+        },
+        {
+          "label": "Fixed",
+          "set": {
+            "pci_mode": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_mode": "0"
+      },
+      "when": {
+        "hit_style": "1"
+      }
+    },
+    {
+      "id": "pci_sens",
+      "label": "Reticle Sensitivity",
+      "help": "Low is finer, high gets to the edge sooner.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_sens",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_sens": "50"
+      },
+      "when": {
+        "hit_style": "1"
+      }
+    },
+    {
+      "id": "pci_sens_x",
+      "label": "Horizontal Sensitivity",
+      "help": "Only from side to side. 50 is the same as Reticle Sensitivity.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_sens_x",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_sens_x": "50"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_sens_y",
+      "label": "Vertical Sensitivity",
+      "help": "Only up and down. 50 is the same as Reticle Sensitivity.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_sens_y",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_sens_y": "50"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_dead",
+      "label": "Stick Dead Zone",
+      "help": "Raise it if the reticle drifts by itself.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_dead",
+        "min": 0,
+        "max": 40,
+        "step": 1,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_dead": "8"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_curve",
+      "label": "Response Curve",
+      "help": "Smooth and Strong move less near the middle of the stick.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Linear",
+          "set": {
+            "pci_curve": "0"
+          }
+        },
+        {
+          "label": "Smooth",
+          "set": {
+            "pci_curve": "1"
+          }
+        },
+        {
+          "label": "Strong",
+          "set": {
+            "pci_curve": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_curve": "1"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_smooth",
+      "label": "Movement Smoothing",
+      "help": "Takes the shaking out of the stick.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_smooth",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_smooth": "10"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_anchor",
+      "label": "Starting Point",
+      "help": "Where the reticle waits before the pitch.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Middle",
+          "set": {
+            "pci_anchor": "0"
+          }
+        },
+        {
+          "label": "Up",
+          "set": {
+            "pci_anchor": "1"
+          }
+        },
+        {
+          "label": "Down",
+          "set": {
+            "pci_anchor": "2"
+          }
+        },
+        {
+          "label": "Inside",
+          "set": {
+            "pci_anchor": "3"
+          }
+        },
+        {
+          "label": "Outside",
+          "set": {
+            "pci_anchor": "4"
+          }
+        },
+        {
+          "label": "Up and In",
+          "set": {
+            "pci_anchor": "5"
+          }
+        },
+        {
+          "label": "Up and Away",
+          "set": {
+            "pci_anchor": "6"
+          }
+        },
+        {
+          "label": "Down and In",
+          "set": {
+            "pci_anchor": "7"
+          }
+        },
+        {
+          "label": "Down and Away",
+          "set": {
+            "pci_anchor": "8"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_anchor": "0"
+      },
+      "when": {
+        "hit_style": "1"
+      }
+    },
+    {
+      "id": "pci_anchor_reset",
+      "label": "Your Own Point Lasts",
+      "help": "How long a point set with L3 stays.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "One Pitch",
+          "set": {
+            "pci_anchor_reset": "0"
+          }
+        },
+        {
+          "label": "One Batter",
+          "set": {
+            "pci_anchor_reset": "1"
+          }
+        },
+        {
+          "label": "Half an Inning",
+          "set": {
+            "pci_anchor_reset": "2"
+          }
+        },
+        {
+          "label": "The Whole Game",
+          "set": {
+            "pci_anchor_reset": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_anchor_reset": "1"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_preset",
+      "label": "Reticle Preset",
+      "help": "Ready-made reticles. The three shapes below can be combined freely.",
+      "group": "Hitting",
+      "when": {
+        "hit_style": "1"
+      },
+      "choices": [
+        {
+          "label": "Classic",
+          "set": {
+            "pci_shape_center": "1",
+            "pci_shape_inner": "5",
+            "pci_shape_outer": "2"
+          }
+        },
+        {
+          "label": "Minimal",
+          "set": {
+            "pci_shape_center": "4",
+            "pci_shape_inner": "0",
+            "pci_shape_outer": "4"
+          }
+        },
+        {
+          "label": "Crosshair",
+          "set": {
+            "pci_shape_center": "4",
+            "pci_shape_inner": "8",
+            "pci_shape_outer": "1"
+          }
+        },
+        {
+          "label": "Bat",
+          "set": {
+            "pci_shape_center": "4",
+            "pci_shape_inner": "10",
+            "pci_shape_outer": "4"
+          }
+        },
+        {
+          "label": "Rings",
+          "set": {
+            "pci_shape_center": "2",
+            "pci_shape_inner": "1",
+            "pci_shape_outer": "1"
+          }
+        },
+        {
+          "label": "Wings",
+          "set": {
+            "pci_shape_center": "2",
+            "pci_shape_inner": "3",
+            "pci_shape_outer": "9"
+          }
+        },
+        {
+          "label": "Baseball",
+          "set": {
+            "pci_shape_center": "8",
+            "pci_shape_inner": "0",
+            "pci_shape_outer": "2"
+          }
+        },
+        {
+          "label": "Diamond",
+          "set": {
+            "pci_shape_center": "6",
+            "pci_shape_inner": "6",
+            "pci_shape_outer": "12"
+          }
+        },
+        {
+          "label": "Custom",
+          "set": {}
+        }
+      ],
+      "defaults": {
+        "pci_shape_center": "1",
+        "pci_shape_inner": "5",
+        "pci_shape_outer": "2"
+      }
+    },
+    {
+      "id": "pci_shape_center",
+      "label": "Center Shape",
+      "help": "Your sweet spots.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "pci_shape_center": "0"
+          }
+        },
+        {
+          "label": "Three Diamonds",
+          "set": {
+            "pci_shape_center": "1"
+          }
+        },
+        {
+          "label": "Three Dots",
+          "set": {
+            "pci_shape_center": "2"
+          }
+        },
+        {
+          "label": "Three Lines",
+          "set": {
+            "pci_shape_center": "3"
+          }
+        },
+        {
+          "label": "Dot",
+          "set": {
+            "pci_shape_center": "4"
+          }
+        },
+        {
+          "label": "Crosshair",
+          "set": {
+            "pci_shape_center": "5"
+          }
+        },
+        {
+          "label": "Diamond",
+          "set": {
+            "pci_shape_center": "6"
+          }
+        },
+        {
+          "label": "Small Ring",
+          "set": {
+            "pci_shape_center": "7"
+          }
+        },
+        {
+          "label": "Baseball",
+          "set": {
+            "pci_shape_center": "8"
+          }
+        },
+        {
+          "label": "Bat",
+          "set": {
+            "pci_shape_center": "9"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_shape_center": "1"
+      },
+      "when": {
+        "hit_style": "1"
+      }
+    },
+    {
+      "id": "pci_shape_inner",
+      "label": "Inner Shape",
+      "help": "Where your batter hits the ball well. It counts even when it is off.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "pci_shape_inner": "0"
+          }
+        },
+        {
+          "label": "Circle",
+          "set": {
+            "pci_shape_inner": "1"
+          }
+        },
+        {
+          "label": "Dashed Circle",
+          "set": {
+            "pci_shape_inner": "2"
+          }
+        },
+        {
+          "label": "Side Arcs",
+          "set": {
+            "pci_shape_inner": "3"
+          }
+        },
+        {
+          "label": "Segments",
+          "set": {
+            "pci_shape_inner": "4"
+          }
+        },
+        {
+          "label": "Brackets",
+          "set": {
+            "pci_shape_inner": "5"
+          }
+        },
+        {
+          "label": "Diamond",
+          "set": {
+            "pci_shape_inner": "6"
+          }
+        },
+        {
+          "label": "Hexagon",
+          "set": {
+            "pci_shape_inner": "7"
+          }
+        },
+        {
+          "label": "Crosshair",
+          "set": {
+            "pci_shape_inner": "8"
+          }
+        },
+        {
+          "label": "Wings",
+          "set": {
+            "pci_shape_inner": "9"
+          }
+        },
+        {
+          "label": "Bat Outline",
+          "set": {
+            "pci_shape_inner": "10"
+          }
+        },
+        {
+          "label": "Baseball Seams",
+          "set": {
+            "pci_shape_inner": "11"
+          }
+        },
+        {
+          "label": "Home Plate",
+          "set": {
+            "pci_shape_inner": "12"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_shape_inner": "5"
+      },
+      "when": {
+        "hit_style": "1"
+      }
+    },
+    {
+      "id": "pci_shape_outer",
+      "label": "Outer Shape",
+      "help": "How far your batter reaches. It counts even when it is off.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "pci_shape_outer": "0"
+          }
+        },
+        {
+          "label": "Circle",
+          "set": {
+            "pci_shape_outer": "1"
+          }
+        },
+        {
+          "label": "Dashed Circle",
+          "set": {
+            "pci_shape_outer": "2"
+          }
+        },
+        {
+          "label": "Side Arcs",
+          "set": {
+            "pci_shape_outer": "3"
+          }
+        },
+        {
+          "label": "Segments",
+          "set": {
+            "pci_shape_outer": "4"
+          }
+        },
+        {
+          "label": "Brackets",
+          "set": {
+            "pci_shape_outer": "5"
+          }
+        },
+        {
+          "label": "Diamond",
+          "set": {
+            "pci_shape_outer": "6"
+          }
+        },
+        {
+          "label": "Hexagon",
+          "set": {
+            "pci_shape_outer": "7"
+          }
+        },
+        {
+          "label": "Crosshair",
+          "set": {
+            "pci_shape_outer": "8"
+          }
+        },
+        {
+          "label": "Wings",
+          "set": {
+            "pci_shape_outer": "9"
+          }
+        },
+        {
+          "label": "Bat Outline",
+          "set": {
+            "pci_shape_outer": "10"
+          }
+        },
+        {
+          "label": "Baseball Seams",
+          "set": {
+            "pci_shape_outer": "11"
+          }
+        },
+        {
+          "label": "Home Plate",
+          "set": {
+            "pci_shape_outer": "12"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_shape_outer": "2"
+      },
+      "when": {
+        "hit_style": "1"
+      }
+    },
+    {
+      "id": "pci_center_size",
+      "label": "Center Size",
+      "help": "How large the center is drawn.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_center_size",
+        "min": 50,
+        "max": 200,
+        "step": 10,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_center_size": "100"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_opacity",
+      "label": "Reticle Opacity",
+      "help": "How solid the reticle is.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_opacity",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_opacity": "85"
+      },
+      "when": {
+        "hit_style": "1"
+      }
+    },
+    {
+      "id": "pci_line",
+      "label": "Line Thickness",
+      "help": "How thick its lines are.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_line",
+        "min": 50,
+        "max": 200,
+        "step": 10,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_line": "100"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_fade",
+      "label": "Fade During the Pitch",
+      "help": "The reticle fades once the ball is on its way.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_fade",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_fade": "0"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_color_center",
+      "label": "Center Color",
+      "help": "The color of this part of the reticle.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "White",
+          "set": {
+            "pci_color_center": "0"
+          }
+        },
+        {
+          "label": "Yellow",
+          "set": {
+            "pci_color_center": "1"
+          }
+        },
+        {
+          "label": "Green",
+          "set": {
+            "pci_color_center": "2"
+          }
+        },
+        {
+          "label": "Cyan",
+          "set": {
+            "pci_color_center": "3"
+          }
+        },
+        {
+          "label": "Blue",
+          "set": {
+            "pci_color_center": "4"
+          }
+        },
+        {
+          "label": "Red",
+          "set": {
+            "pci_color_center": "5"
+          }
+        },
+        {
+          "label": "Orange",
+          "set": {
+            "pci_color_center": "6"
+          }
+        },
+        {
+          "label": "School Color",
+          "set": {
+            "pci_color_center": "7"
+          }
+        },
+        {
+          "label": "Custom",
+          "set": {
+            "pci_color_center": "8"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_color_center": "0"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_color_inner",
+      "label": "Inner Color",
+      "help": "The color of this part of the reticle.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "White",
+          "set": {
+            "pci_color_inner": "0"
+          }
+        },
+        {
+          "label": "Yellow",
+          "set": {
+            "pci_color_inner": "1"
+          }
+        },
+        {
+          "label": "Green",
+          "set": {
+            "pci_color_inner": "2"
+          }
+        },
+        {
+          "label": "Cyan",
+          "set": {
+            "pci_color_inner": "3"
+          }
+        },
+        {
+          "label": "Blue",
+          "set": {
+            "pci_color_inner": "4"
+          }
+        },
+        {
+          "label": "Red",
+          "set": {
+            "pci_color_inner": "5"
+          }
+        },
+        {
+          "label": "Orange",
+          "set": {
+            "pci_color_inner": "6"
+          }
+        },
+        {
+          "label": "School Color",
+          "set": {
+            "pci_color_inner": "7"
+          }
+        },
+        {
+          "label": "Custom",
+          "set": {
+            "pci_color_inner": "8"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_color_inner": "0"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_color_outer",
+      "label": "Outer Color",
+      "help": "The color of this part of the reticle.",
+      "group": "Hitting",
+      "choices": [
+        {
+          "label": "White",
+          "set": {
+            "pci_color_outer": "0"
+          }
+        },
+        {
+          "label": "Yellow",
+          "set": {
+            "pci_color_outer": "1"
+          }
+        },
+        {
+          "label": "Green",
+          "set": {
+            "pci_color_outer": "2"
+          }
+        },
+        {
+          "label": "Cyan",
+          "set": {
+            "pci_color_outer": "3"
+          }
+        },
+        {
+          "label": "Blue",
+          "set": {
+            "pci_color_outer": "4"
+          }
+        },
+        {
+          "label": "Red",
+          "set": {
+            "pci_color_outer": "5"
+          }
+        },
+        {
+          "label": "Orange",
+          "set": {
+            "pci_color_outer": "6"
+          }
+        },
+        {
+          "label": "School Color",
+          "set": {
+            "pci_color_outer": "7"
+          }
+        },
+        {
+          "label": "Custom",
+          "set": {
+            "pci_color_outer": "8"
+          }
+        }
+      ],
+      "defaults": {
+        "pci_color_outer": "0"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_red",
+      "label": "Custom Red",
+      "help": "The red in your own color, for parts set to Custom.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_red",
+        "min": 0,
+        "max": 255,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_red": "255"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_green",
+      "label": "Custom Green",
+      "help": "The green in your own color, for parts set to Custom.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_green",
+        "min": 0,
+        "max": 255,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_green": "120"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pci_blue",
+      "label": "Custom Blue",
+      "help": "The blue in your own color, for parts set to Custom.",
+      "group": "Hitting",
+      "slider": {
+        "key": "pci_blue",
+        "min": 0,
+        "max": 255,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "pci_blue": "0"
+      },
+      "when": {
+        "hit_style": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "control_style",
+      "label": "Control Style",
+      "help": "The buttons on the field. The Show puts swings, throws, dives and pickoffs where MLB The Show has them.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "MVP 07",
+          "set": {
+            "control_style": "0"
+          }
+        },
+        {
+          "label": "The Show",
+          "set": {
+            "control_style": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "control_style": "0"
+      }
+    },
+    {
+      "id": "button_icons",
+      "label": "Button Icons",
+      "help": "Automatic shows the buttons of what you touched last.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "button_icons": "0"
+          }
+        },
+        {
+          "label": "PlayStation",
+          "set": {
+            "button_icons": "1"
+          }
+        },
+        {
+          "label": "Xbox",
+          "set": {
+            "button_icons": "2"
+          }
+        },
+        {
+          "label": "Keyboard",
+          "set": {
+            "button_icons": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "button_icons": "0"
+      }
+    },
+    {
+      "id": "throwing",
+      "label": "Throwing",
+      "help": "Hold longer to throw harder.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Buttons",
+          "set": {
+            "throwing": "0"
+          }
+        },
+        {
+          "label": "Right Stick",
+          "set": {
+            "throwing": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "throwing": "0"
+      }
+    },
+    {
+      "id": "menu_back",
+      "label": "Back in the Menus",
+      "help": "The button that goes back in the game's menus.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Circle (B)",
+          "set": {
+            "menu_back": "0"
+          }
+        },
+        {
+          "label": "Triangle (Y)",
+          "set": {
+            "menu_back": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "menu_back": "0"
+      }
+    },
+    {
+      "id": "lower_input_delay",
+      "label": "Lower Input Delay",
+      "help": "Your buttons show up on the screen sooner. Turn it off if the game does not run evenly.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "lower_input_delay": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "lower_input_delay": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "lower_input_delay": "0"
+      }
+    },
+    {
+      "id": "pad_feel",
+      "label": "Controller Feedback",
+      "help": "Full also uses what a DualSense can do.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "pad_feel": "0"
+          }
+        },
+        {
+          "label": "Rumble",
+          "set": {
+            "pad_feel": "1"
+          }
+        },
+        {
+          "label": "Full",
+          "set": {
+            "pad_feel": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "pad_feel": "2"
+      }
+    },
+    {
+      "id": "trigger_feel",
+      "label": "Trigger Resistance",
+      "help": "L2 and R2 of a DualSense get heavier while you pitch.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "trigger_feel": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "trigger_feel": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "trigger_feel": "1"
+      },
+      "when": {
+        "pad_feel": "2"
+      },
+      "advanced": true
+    },
+    {
+      "id": "light_bar",
+      "label": "Light Bar in School Colors",
+      "help": "On a DualSense or DualShock 4.",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "light_bar": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "light_bar": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "light_bar": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "keys",
+      "label": "Keyboard",
+      "help": "One key for each button of the PlayStation controller.",
+      "group": "Controls",
+      "advanced": true,
+      "bindings": {
+        "max": 1,
+        "actions": [
+          {
+            "label": "Cross",
+            "key": "key_cross"
+          },
+          {
+            "label": "Circle",
+            "key": "key_circle"
+          },
+          {
+            "label": "Square",
+            "key": "key_square"
+          },
+          {
+            "label": "Triangle",
+            "key": "key_triangle"
+          },
+          {
+            "label": "L1",
+            "key": "key_l1"
+          },
+          {
+            "label": "R1",
+            "key": "key_r1"
+          },
+          {
+            "label": "L2",
+            "key": "key_l2"
+          },
+          {
+            "label": "R2",
+            "key": "key_r2"
+          },
+          {
+            "label": "L3",
+            "key": "key_l3"
+          },
+          {
+            "label": "R3",
+            "key": "key_r3"
+          },
+          {
+            "label": "Up",
+            "key": "key_up"
+          },
+          {
+            "label": "Down",
+            "key": "key_down"
+          },
+          {
+            "label": "Left",
+            "key": "key_left"
+          },
+          {
+            "label": "Right",
+            "key": "key_right"
+          },
+          {
+            "label": "Start",
+            "key": "key_start"
+          },
+          {
+            "label": "Select",
+            "key": "key_select"
+          },
+          {
+            "label": "Left Stick Up",
+            "key": "key_lstick_up"
+          },
+          {
+            "label": "Left Stick Down",
+            "key": "key_lstick_down"
+          },
+          {
+            "label": "Left Stick Left",
+            "key": "key_lstick_left"
+          },
+          {
+            "label": "Left Stick Right",
+            "key": "key_lstick_right"
+          },
+          {
+            "label": "Right Stick Up",
+            "key": "key_rstick_up"
+          },
+          {
+            "label": "Right Stick Down",
+            "key": "key_rstick_down"
+          },
+          {
+            "label": "Right Stick Left",
+            "key": "key_rstick_left"
+          },
+          {
+            "label": "Right Stick Right",
+            "key": "key_rstick_right"
+          },
+          {
+            "label": "Fast Forward",
+            "key": "key_fast_forward"
+          }
+        ]
+      },
+      "defaults": {
+        "key_cross": "K",
+        "key_circle": "L",
+        "key_square": "J",
+        "key_triangle": "I",
+        "key_l1": "Q",
+        "key_r1": "E",
+        "key_l2": "U",
+        "key_r2": "O",
+        "key_l3": "F",
+        "key_r3": "R",
+        "key_up": "Up",
+        "key_down": "Down",
+        "key_left": "Left",
+        "key_right": "Right",
+        "key_start": "P",
+        "key_select": "Backspace",
+        "key_lstick_up": "W",
+        "key_lstick_down": "S",
+        "key_lstick_left": "A",
+        "key_lstick_right": "D",
+        "key_rstick_up": "Keypad 8",
+        "key_rstick_down": "Keypad 2",
+        "key_rstick_left": "Keypad 4",
+        "key_rstick_right": "Keypad 6",
+        "key_fast_forward": "Tab"
+      }
+    },
+    {
+      "id": "pad_buttons",
+      "label": "Controller",
+      "help": "Which button of your controller stands for which of the PlayStation's.",
+      "group": "Controls",
+      "advanced": true,
+      "bindings": {
+        "max": 1,
+        "actions": [
+          {
+            "label": "Cross",
+            "key": "pad_cross",
+            "pad": true
+          },
+          {
+            "label": "Circle",
+            "key": "pad_circle",
+            "pad": true
+          },
+          {
+            "label": "Square",
+            "key": "pad_square",
+            "pad": true
+          },
+          {
+            "label": "Triangle",
+            "key": "pad_triangle",
+            "pad": true
+          },
+          {
+            "label": "L1",
+            "key": "pad_l1",
+            "pad": true
+          },
+          {
+            "label": "R1",
+            "key": "pad_r1",
+            "pad": true
+          },
+          {
+            "label": "L2",
+            "key": "pad_l2",
+            "pad": true
+          },
+          {
+            "label": "R2",
+            "key": "pad_r2",
+            "pad": true
+          },
+          {
+            "label": "L3",
+            "key": "pad_l3",
+            "pad": true
+          },
+          {
+            "label": "R3",
+            "key": "pad_r3",
+            "pad": true
+          },
+          {
+            "label": "Up",
+            "key": "pad_up",
+            "pad": true
+          },
+          {
+            "label": "Down",
+            "key": "pad_down",
+            "pad": true
+          },
+          {
+            "label": "Left",
+            "key": "pad_left",
+            "pad": true
+          },
+          {
+            "label": "Right",
+            "key": "pad_right",
+            "pad": true
+          },
+          {
+            "label": "Start",
+            "key": "pad_start",
+            "pad": true
+          },
+          {
+            "label": "Select",
+            "key": "pad_select",
+            "pad": true
+          }
+        ]
+      },
+      "defaults": {
+        "pad_cross": "A",
+        "pad_circle": "B",
+        "pad_square": "X",
+        "pad_triangle": "Y",
+        "pad_l1": "LB",
+        "pad_r1": "RB",
+        "pad_l2": "LT",
+        "pad_r2": "RT",
+        "pad_l3": "LS",
+        "pad_r3": "RS",
+        "pad_up": "D-Pad Up",
+        "pad_down": "D-Pad Down",
+        "pad_left": "D-Pad Left",
+        "pad_right": "D-Pad Right",
+        "pad_start": "Start",
+        "pad_select": "Back"
+      }
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "help": "Game, music and commentary.",
+      "group": "Sound",
+      "slider": {
+        "key": "volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "volume": "100"
+      }
+    },
+    {
+      "id": "mute",
+      "label": "Sound",
+      "help": "Mutes the game.",
+      "group": "Sound",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "mute": "0"
+          }
+        },
+        {
+          "label": "Muted",
+          "set": {
+            "mute": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "mute": "0"
+      }
+    },
+    {
+      "id": "fight_songs",
+      "label": "Fight Songs",
+      "help": "The schools' fight songs play among your songs in the menus.",
+      "group": "Sound",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "fight_songs": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "fight_songs": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "fight_songs": "0"
+      }
+    },
+    {
+      "id": "pause_unfocused",
+      "label": "Pause in the Background",
+      "help": "Pauses the game while you are in another window.",
+      "group": "Game",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "pause_unfocused": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "pause_unfocused": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "pause_unfocused": "0"
+      }
+    },
+    {
+      "id": "division",
+      "label": "Division",
+      "help": "Which of College Baseball 27's games starts. Each has its own dynasties.",
+      "group": "Game",
+      "choices": [
+        {
+          "label": "Division I",
+          "set": {
+            "division": "1"
+          }
+        },
+        {
+          "label": "Division II",
+          "set": {
+            "division": "2"
+          }
+        },
+        {
+          "label": "Division III",
+          "set": {
+            "division": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "division": "1"
+      }
+    },
+    {
+      "id": "mod_iso",
+      "label": "College Baseball 27",
+      "help": "Off plays the original game of 2007. The two have saves of their own.",
+      "group": "Game",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "mod_iso": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "mod_iso": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "mod_iso": "1"
+      },
+      "advanced": true
+    }
+  ],
+  "achievements": [
+    {
+      "id": 1,
+      "title": "Play Ball",
+      "description": "Play a game to the last out",
+      "points": 5,
+      "event": "first_game",
+      "icon": "flag"
+    },
+    {
+      "id": 2,
+      "title": "First Knock",
+      "description": "Get your first hit",
+      "points": 5,
+      "event": "first_hit",
+      "icon": "star"
+    },
+    {
+      "id": 3,
+      "title": "Gone Yard",
+      "description": "Hit your first home run",
+      "points": 5,
+      "event": "first_home_run",
+      "icon": "rocket"
+    },
+    {
+      "id": 4,
+      "title": "Caught Looking",
+      "description": "Strike out a batter",
+      "points": 5,
+      "event": "first_strikeout",
+      "icon": "target"
+    },
+    {
+      "id": 5,
+      "title": "First W",
+      "description": "Win a game",
+      "points": 5,
+      "type": "progression",
+      "event": "first_win",
+      "icon": "medal"
+    },
+    {
+      "id": 6,
+      "title": "Road Win",
+      "description": "Win a game as the visiting team",
+      "points": 10,
+      "event": "road_win",
+      "icon": "map"
+    },
+    {
+      "id": 7,
+      "title": "Back-to-Back Jacks",
+      "description": "Hit home runs with two batters in a row in the same inning",
+      "points": 10,
+      "event": "back_to_back",
+      "icon": "together"
+    },
+    {
+      "id": 8,
+      "title": "Grand Slam",
+      "description": "Hit a home run with the bases loaded",
+      "points": 25,
+      "event": "grand_slam",
+      "icon": "gem"
+    },
+    {
+      "id": 9,
+      "title": "Walk-Off",
+      "description": "Win at home with the last swing of the game",
+      "points": 10,
+      "event": "walk_off",
+      "icon": "steps"
+    },
+    {
+      "id": 10,
+      "title": "Walk-Off Homer",
+      "description": "End the game with a home run",
+      "points": 25,
+      "event": "walk_off_homer",
+      "icon": "flame"
+    },
+    {
+      "id": 11,
+      "title": "Hat Trick",
+      "description": "Hit three home runs in one game with the same player",
+      "points": 25,
+      "event": "three_homers",
+      "icon": "award"
+    },
+    {
+      "id": 12,
+      "title": "5-Hit Game",
+      "description": "Get five hits in one game with the same player",
+      "points": 25,
+      "event": "five_hits",
+      "icon": "done"
+    },
+    {
+      "id": 13,
+      "title": "Hit for the Cycle",
+      "description": "Single, double, triple and home run in one game with the same player",
+      "points": 50,
+      "event": "cycle",
+      "icon": "endless"
+    },
+    {
+      "id": 14,
+      "title": "450-Foot Homer",
+      "description": "Hit a home run of 450 feet or more",
+      "points": 25,
+      "event": "homer_450",
+      "icon": "mountain"
+    },
+    {
+      "id": 15,
+      "title": "10-Run Inning",
+      "description": "Score ten runs in one inning",
+      "points": 25,
+      "event": "runs_10",
+      "icon": "bolt"
+    },
+    {
+      "id": 16,
+      "title": "Bat Around",
+      "description": "Send nine batters to the plate in one inning",
+      "points": 10,
+      "event": "bat_around",
+      "icon": "dice"
+    },
+    {
+      "id": 17,
+      "title": "Strike Out the Side",
+      "description": "Strike out three batters in one inning",
+      "points": 10,
+      "event": "strike_out_side",
+      "icon": "crosshair"
+    },
+    {
+      "id": 18,
+      "title": "10 Strikeouts",
+      "description": "Strike out ten batters in one game",
+      "points": 10,
+      "event": "strikeouts_10",
+      "icon": "swords"
+    },
+    {
+      "id": 19,
+      "title": "20 Strikeouts",
+      "description": "Strike out twenty batters in one game",
+      "points": 50,
+      "event": "strikeouts_20",
+      "icon": "sword"
+    },
+    {
+      "id": 20,
+      "title": "Complete Game",
+      "description": "Go the whole way of a nine-inning game with one pitcher",
+      "points": 25,
+      "event": "complete_game",
+      "icon": "hourglass"
+    },
+    {
+      "id": 21,
+      "title": "Shutout",
+      "description": "Win a nine-inning game without giving up a run",
+      "points": 25,
+      "event": "shutout",
+      "icon": "shield"
+    },
+    {
+      "id": 22,
+      "title": "No-Hitter",
+      "description": "Win a nine-inning game without giving up a hit",
+      "points": 50,
+      "event": "no_hitter",
+      "icon": "ghost"
+    },
+    {
+      "id": 23,
+      "title": "Perfect Game",
+      "description": "Nobody reaches base in nine innings: 27 up, 27 down",
+      "points": 50,
+      "event": "perfect_game",
+      "icon": "sparkles"
+    },
+    {
+      "id": 24,
+      "title": "Immaculate Inning",
+      "description": "Strike out the side on nine pitches",
+      "points": 50,
+      "event": "immaculate_inning",
+      "icon": "magic"
+    },
+    {
+      "id": 25,
+      "title": "Turn Two",
+      "description": "Turn a double play",
+      "points": 5,
+      "event": "double_play",
+      "icon": "puzzle"
+    },
+    {
+      "id": 26,
+      "title": "Triple Play",
+      "description": "Get three outs in one play",
+      "points": 50,
+      "event": "triple_play",
+      "icon": "gift"
+    },
+    {
+      "id": 27,
+      "title": "Stolen Base",
+      "description": "Steal a base",
+      "points": 5,
+      "event": "stolen_base",
+      "icon": "fast"
+    },
+    {
+      "id": 28,
+      "title": "Steal Home",
+      "description": "Steal home plate",
+      "points": 50,
+      "event": "steal_home",
+      "icon": "secret"
+    },
+    {
+      "id": 29,
+      "title": "Down by 5",
+      "description": "Win after trailing by five runs or more",
+      "points": 25,
+      "event": "comeback_5",
+      "icon": "heart"
+    },
+    {
+      "id": 30,
+      "title": "Extra Innings",
+      "description": "Win a game in extra innings",
+      "points": 10,
+      "event": "extra_innings",
+      "icon": "timer"
+    },
+    {
+      "id": 31,
+      "title": "Best of the Best",
+      "description": "Win a game on the hardest difficulty",
+      "points": 25,
+      "event": "hardest_win",
+      "icon": "skull"
+    },
+    {
+      "id": 32,
+      "title": "5-Game Win Streak",
+      "description": "Win five Dynasty games in a row that you play yourself",
+      "points": 25,
+      "event": "win_streak_5",
+      "icon": "sun"
+    },
+    {
+      "id": 33,
+      "title": "10-Game Win Streak",
+      "description": "Win ten Dynasty games in a row that you play yourself",
+      "points": 50,
+      "event": "win_streak_10",
+      "icon": "moon"
+    },
+    {
+      "id": 34,
+      "title": "Make Omaha",
+      "description": "Reach the College World Series in a Dynasty",
+      "points": 25,
+      "type": "progression",
+      "event": "make_omaha",
+      "icon": "compass"
+    },
+    {
+      "id": 35,
+      "title": "National Champions",
+      "description": "Win the College World Series in a Dynasty",
+      "points": 50,
+      "type": "win",
+      "event": "national_champions",
+      "icon": "trophy"
+    },
+    {
+      "id": 36,
+      "title": "Back-to-Back Titles",
+      "description": "Win the College World Series two years in a row",
+      "points": 50,
+      "event": "back_to_back_titles",
+      "icon": "crown"
+    }
+  ]
+}

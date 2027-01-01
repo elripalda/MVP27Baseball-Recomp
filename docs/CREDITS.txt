@@ -1,0 +1,47 @@
+MVP 27 COLLEGE BASEBALL
+2027 mod provided by @ElChibo
+Schools, rosters, uniforms, ballparks and rules of the College Baseball 27 mod
+His Discord, for everything about the mod: https://discord.gg/sGXHyPnSCp
+Support him: https://venmo.com/u/ElChibo
+
+Created by @ElRipalda
+
+RECOMPILATION AND RESEARCH
+MVP 2005 recomp by alexsharkey32-cyber: https://github.com/alexsharkey32-cyber/mvp-2005-recomp-source
+MVP Workshop by LtCheeseburger, for the game's file formats: https://github.com/LtCheeseburger/MVP-Workshop
+PS2Recomp by ran-j, a reference for recompiling PS2 games: https://github.com/ran-j/PS2Recomp
+
+ORIGINAL GAME
+MVP 07 NCAA Baseball (c) 2007 Electronic Arts Inc.
+You need your own copy of the game. None of its files are in this download: the mod is stored as differences to your disc.
+
+WORK BY OTHERS THAT IS IN HERE
+Controller buttons and controllers: "PS5 Button Icons and Controls" and "Xbox Series Button Icons and Controls" by Zacksly, https://zacksly.itch.io (CC BY 3.0, https://creativecommons.org/licenses/by/3.0/), used as outlines and with some of them modified
+Glove icon: after "Baseball glove" by Delapouite, https://game-icons.net (CC BY 3.0)
+SDL2, the window, sound and controllers: Sam Lantinga and contributors (zlib license)
+libchdr, CHD disc images: Romain Tisserand and the MAME team (BSD 3-Clause), with the LZMA SDK by Igor Pavlov, Zstandard by Meta and miniz by Rich Geldreich
+rcheevos and cJSON, inside the Recomp Achievements library: RetroAchievements.org and Dave Gamble (MIT license)
+dr_mp3 and dr_flac, MP3 and FLAC: David Reid (public domain)
+stb_vorbis and stb_image, OGG and covers: Sean Barrett (public domain)
+SMAA, edge smoothing: Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro, Diego Gutierrez (MIT license, text below)
+FXAA, edge smoothing: Timothy Lottes
+Grass and dirt without a visible pattern: after "Practical Real-Time Hex-Tiling" by Morten S. Mikkelsen
+Uniform fabric, cleaning of old textures: Real-ESRGAN by Xintao Wang and others (BSD 3-Clause)
+Fonts: Barlow, Poppins, Jost, Archivo Black, Anton, Liberation Sans and others (SIL Open Font License)
+Map of the states: US Census Bureau (public domain), prepared with us-atlas by Mike Bostock
+Where the towns are: GeoNames, geonames.org (CC BY 4.0)
+Logo files: Wikimedia Commons and the schools
+Sign of X: Simple Icons, simpleicons.org (CC0)
+
+All names and logos of schools, conferences, networks and makers belong to their owners.
+This is a fan project. It is not made, approved or supported by any of them.
+
+SMAA
+Copyright (C) 2013 Jorge Jimenez (jorge@iryoku.com)
+Copyright (C) 2013 Jose I. Echevarria (joseignacioechevarria@gmail.com)
+Copyright (C) 2013 Belen Masia (bmasia@unizar.es)
+Copyright (C) 2013 Fernando Navarro (fernandn@microsoft.com)
+Copyright (C) 2013 Diego Gutierrez (diegog@unizar.es)
+Permission is hereby granted, free of charge, to any person obtaining a copy this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. As clarification, there is no requirement that the copyright notice and permission be included in binary distributions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
