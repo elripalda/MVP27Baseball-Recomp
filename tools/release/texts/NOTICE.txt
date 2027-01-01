@@ -9,7 +9,7 @@ These files come from his source, whole or in part. The number says how much of 
 @FILES@
 
 EVERYTHING ELSE THAT IS OURS
-No license has been chosen for these parts yet. Until there is one, all rights are reserved.
+These parts are under the MIT License, see LICENSE. That includes our own additions to the files listed above, but not the original parts of those files. Without their author's permission, the MIT License doesn't let you use those files as a whole.
 
 WORK BY OTHERS
 runtime/third_party and the single files named in docs/CREDITS.txt come with their own licenses, which are kept beside them or at their top.

@@ -1392,9 +1392,10 @@ static void worker_main(int id) {
         s_q_asleep--;
     }
 }
+void gs_art_begin() { if (!s_tex_scanned) tex_scan_replacements(); }      // (which pictures there are. On the thread that reads the disc, before the game begins: one second that the title would stand)
 static void gs_threads_init() {
     static bool done = false; if (done) return; done = true;
-    if (!s_tex_scanned) tex_scan_replacements();           // before the first picture: the very first ones have replacements too
+    gs_art_begin();           // before the first picture: the very first ones have replacements too
     int n = (int)std::thread::hardware_concurrency() - 1;
     if (n > 8) n = 8;
     if (g_settings.gs_threads >= 0) n = g_settings.gs_threads;
@@ -2044,6 +2045,23 @@ static void gpu_submit(DrawState& d, u8 kind, const Vtx* v, int nv, unsigned aux
         }
     }
     if (nv <= 3 && kind >= 2 && !aux && !s_ink_of.empty()) { const Vtx& c = v[nv - 1]; const bool half = c.b > 98.4f && c.b < 100.6f && c.g < 1.1f; if (half || (c.b > 198.4f && c.b < 199.6f && c.g > .4f && c.g < 1.6f)) { const int k = (int)(c.r * (half ? 2 : 1)) / 16; static const u8 M[16] = {110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 180, 191, 190, 182, 183, 100}; if (k >= 0 && k < 16) { s_fast.on = false; sb_put(M[k], d, st, v, nv); return; } } }      // a plain rectangle that stands for one of the menus' boards (theme.py, paint)
+    // The quick menus in the look of the broadcast (quick_look.inc; quick_look 0: as they were): the plates of their layouts are plain rectangles, known by their colors
+    if (extern std::atomic<bool> g_quick_menu; g_settings.quick_look && !aux && kind >= 2 && nv <= 3 && g_quick_menu && (kind == 3 || (v[0].z >= 16777200.0f && v[nv - 1].z >= 16777200.0f)) && d.fbp == pic_main()) {
+        extern const std::vector<BcQuad>& ql_mark(int, float, float, float, float, float, float, float); extern uint32_t ql_ink(); struct R { float x0, y0, x1, y1; }; static R on, bar[8], was; static u64 at = 0; static int bars = 0; static bool chosen = false, half = false; static float low = 0, lowest = 0; if (at != g_gs_frame) { lowest = g_gs_frame - at <= 6 ? low : 0; low = 0; at = g_gs_frame; bars = 0; chosen = half = false; } s_fast.on = false;
+        R r = {v[0].x, v[0].y, v[0].x, v[0].y}; for (int i = 1; i < nv; i++) { r.x0 = std::min(r.x0, v[i].x); r.x1 = std::max(r.x1, v[i].x); r.y0 = std::min(r.y0, v[i].y); r.y1 = std::max(r.y1, v[i].y); }
+        // The body of the bullpen's page has room for seven lines and goes down to the ticker. It ends below the last line that is there (as the picture before had it), not higher than the body of the line-ups, and always above the ticker
+        constexpr float ENDS = 377.1f, TICKER = 399.6f; if (kind == 3 && bars && r.x0 > bar[0].x0 - 2 && r.x1 < bar[0].x1 + 2) low = std::max(low, r.y1);
+        const Vtx& c = v[nv - 1]; const bool plain = !d.tme || (d.tw == 3 && d.th == 3); auto is = [&](float R_, float G, float B) { return plain && std::fabs(c.r - R_) < 1.5f && std::fabs(c.g - G) < 1.5f && std::fabs(c.b - B) < 1.5f; }; const float w = r.x1 - r.x0, h = r.y1 - r.y0; int what = -1; float end = r.y1;
+        if (is(21, 27, 32) && w > 100 && h > 12 && h < 32) what = 0; else if (is(128, 99, 20) && w > 100 && h < 2) { return; } else if (is(1, 1, 2) && w > 100 && h > 12) { what = 1; if (r.y1 > TICKER) end = std::clamp(lowest + 8, ENDS, TICKER); } else if (d.tme && s_tex_entry && s_tex_entry->td && s_tex_entry->td->hash == 0xe9bd16964f067749ull && w > 60) what = 2;
+        if (what >= 0) {
+            if (nv == 3) { if (half && std::fabs(was.x0 - r.x0) + std::fabs(was.x1 - r.x1) + std::fabs(was.y0 - r.y0) + std::fabs(was.y1 - r.y1) < .2f) { half = false; return; } half = true; was = r; }      // (a rectangle is two triangles)
+            if (what == 0) { for (int i = 0; i < bars; i++) if (r.y0 > bar[i].y0 - .5f && r.y1 < bar[i].y1 + .5f && r.x0 > bar[i].x0 - .5f && r.x1 < bar[i].x1 + .5f) return; if (bars < 8) bar[bars++] = r; } if (what == 2) { if (bars && std::fabs(r.x0 - bar[0].x0) < 6 && std::fabs(r.x1 - bar[0].x1) < 6) r.x0 = bar[0].x0, r.x1 = bar[0].x1; on = r; chosen = true; end = std::min(end, TICKER); }
+            const float W = (float)(d.fbw * 64), X = 1920 / W, Y = 1080 / 448.f; if (v[nv - 1].a > 0 && W >= 256) bc_quads(ql_mark(what, r.x0 * X, r.y0 * Y, (r.x1 - r.x0) * X, (end - r.y0) * Y, std::min(1.f, v[nv - 1].a / 128), s_hr_sx * W / 1920, s_hr_scale * 448 / 1080.f), W, st, v[nv - 1]); return;
+        }
+        bool mine = false; if (kind == 3 && d.tme && s_tex_entry && s_tex_entry->td) { extern unsigned ql_letters(uint64_t, int&); int k = 1; if (const unsigned t = ql_letters(s_tex_entry->td->hash, k)) { st.tex = t; st.hsx = st.hsy = (u8)k; mine = true; if (v != inked) { std::copy(v, v + nv, inked); v = inked; } for (int i = 0; i < nv; i++) inked[i].a = std::min(255.f, inked[i].a * 2); } }      // in the lettering of the broadcast (the game's own sheets are twice as solid as a picture of ours)
+        if (chosen && !plain && w < 40 && (r.y0 + r.y1) / 2 > on.y0 && (r.y0 + r.y1) / 2 < on.y1 && r.x0 > on.x0 - 2 && r.x1 < on.x1 + 2) { if (v != inked) { std::copy(v, v + nv, inked); v = inked; } const uint32_t k = ql_ink(); for (int i = 0; i < nv; i++) { inked[i].r = (k >> 16 & 255) * .502f; inked[i].g = (k >> 8 & 255) * .502f; inked[i].b = (k & 255) * .502f; } gpu_prim(st, (const GpuVtx*)v, nv); return; }
+        if (mine) { gpu_prim(st, (const GpuVtx*)v, nv); return; }
+    }
     if (ik.kind == 5 && nv <= 3 && v[nv - 1].a > 40 && s_ink_frame == g_gs_frame) { s_fast.on = false; extern int g_sb_key; extern bool g_sb_key_lit, g_sb_key_done; extern int pad_pic_ic(uint64_t, bool&); g_sb_key = pad_pic_ic(s_tex_entry->td->hash, g_sb_key_lit); if (g_sb_key >= 0) { sb_put(184, d, st, v, nv); if (g_sb_key_done) return; } }      // L1 and the like are white: on paper black ones take their place
     if (!aux && !s_ink_of.empty() && nv <= 3 && (kind == 3 || kind == 2)) { std::copy(v, v + nv, inked); if (ink_rule(ik, d.tme, inked, nv, d.fst ? (float)(1 << d.tw) : 0.0f)) v = inked; }
     if ((!d.tme || !ik.mark && v[nv - 1].r < 60) && s_title_pic == g_gs_frame + 1 && s_menu_box != g_gs_frame + 1 && nv <= 3 && !(s_menu_logo && g_gs_frame + 1 - s_menu_logo <= 2)) {      // the dark rectangle a message begins with
@@ -2108,8 +2126,17 @@ static bool range_hits(const u64* b, u32 p0, u32 np) { for (u32 k = 0; k < np &&
 static bool rect_hits(const u64* b, u32 bp, u32 bw, u32 psm, int x0, int y0, int x1, int y1) {
     bool hit = false; rect_pages(bp, bw, psm, x0, y0, x1, y1, [&](u32 p) { if (bit_test(b, p)) hit = true; }); return hit;
 }
+// The game uses its finished picture as a texture, for an effect, in every frame of some scenes. From the third in a row on the colours of the picture before do for that, and nobody waits for the graphics card
+// (gpu_read_native_late). The pages stay the card's own: whoever needs them exactly still gets them from own_download. MVP_READ_NOW=1: always at once
+static bool own_glance(const char* why) {
+    static const bool at_once = std::getenv("MVP_READ_NOW") != nullptr; if (at_once || std::strcmp(why, "texture")) return false;
+    static u64 last = 0, done = ~0ull; static int row = 0; if (g_gs_frame == done) return true; if (g_gs_frame != last) { row = g_gs_frame - last <= 2 ? row + 1 : 1; last = g_gs_frame; }
+    static std::vector<u32> col; if (row < 2 || !gpu_read_native_late(col)) return false; done = g_gs_frame; gs_sync(); const int W = (int)std::max<u32>(s_hr_tbw, 8) * 64, H = 512; if (col.size() != (size_t)W * H) return false;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { const u32 a = addr32(s_hr_tbp, s_hr_tbw, (u32)x, (u32)y); if (bit_test(s_own_c, a >> 11)) s_vram[a] = col[(size_t)y * W + x]; }
+    for (u32 p = 0; p < 512; p++) if (bit_test(s_own_c, p)) { s_page_gen[p] = ++s_gen_counter; s_page_drawn[p] = true; } s_prep_epoch++; return true;
+}
 static void own_download(const char* why) {
-    if (!s_own_any) return;
+    if (!s_own_any || own_glance(why)) return;
     s_own_any = false; own_mark_clear();
     gs_sync();
     s_own_downloads++;
@@ -2995,6 +3022,25 @@ static void prim_kick(const Vtx& v, u32 z, const u32 prim, bool draw) {
                 submit(m, prim == 6 ? 3 : 2, q, nv); s_fast.on = false;
             }
             draw = false;
+        }
+    }
+    // The quick menus have a small picture at the top, from a camera of its own (the man in the bullpen, the next batter, the manager). The game draws it 138 x 120 dots large into a box of 174 x 132, and the
+    // page lays four black strips around it. Where a page does that the picture is drawn larger until it covers the box, and the strips stay away; its shape stays, what is too much above and below is cut off
+    if (extern std::atomic<bool> g_quick_menu; draw && prim >= 3 && d.fbp == pic_main() && g_quick_menu) {
+        static u64 strips = 0, drawn = 0; static float at = -1;                   // when the strips were seen last, when the picture was last drawn larger, where its box begins
+        const int nv = prim == 6 ? 2 : 3; const u64 now = g_gs_frame + 1;
+        if (d.sx0 > 0 && d.sy0 == 58 && d.sy1 == 177 && d.sx1 - d.sx0 >= 133 && d.sx1 - d.sx0 <= 139) {
+            at = d.sx0 > 200 ? 300 : 39.2f;                                        // (on the left the window is a little narrower and lies a little differently in the same box)
+            if (strips && now - strips <= 3) {
+                const float W = d.fbw * 64.f, K = g_hud_k < .999f ? g_hud_k : 1.f, X = W / 2 + (at - W / 2) * K, w = 174 * K, Y = 55, h = 133, sw = d.sx1 + 1.f - d.sx0, sh = 120, k = std::max(w / sw, h / sh);
+                DrawState m = d; m.sx0 = (int)std::floor(X + .5f); m.sx1 = (int)std::floor(X + w + .5f) - 1; m.sy0 = 56; m.sy1 = 187; Vtx q[3]; const bool flat = prim == 6 && !d.tme;      // (flat: what empties the box first)
+                for (int i = 0; i < nv; i++) { q[i] = s_vq[i]; if (flat) { q[i].x = X + (q[i].x - d.sx0) * w / sw; q[i].y = Y + (q[i].y - d.sy0) * h / sh; } else { q[i].x = X + w / 2 + (q[i].x + .5f - d.sx0 - sw / 2) * k; q[i].y = Y + h / 2 + (q[i].y + .5f - d.sy0 - sh / 2) * k; q[i].li = moved_light(s_vq[i].li, k, d.sx0 + sw / 2 - .5f - (X + w / 2) / k, d.sy0 + sh / 2 - .5f - (Y + h / 2) / k); } }
+                submit(m, prim == 6 ? 3 : 2, q, nv); s_fast.on = false; draw = false; drawn = now;
+            }
+        } else if (at > 0 && (!d.tme || (d.tw == 3 && d.th == 3)) && s_vq[nv - 1].z >= 16777200.0f && s_vq[nv - 1].r < 8 && s_vq[nv - 1].g < 8 && s_vq[nv - 1].b < 8) {
+            float x0 = s_vq[0].x, x1 = x0, y0 = s_vq[0].y, y1 = y0; for (int i = 1; i < nv; i++) { x0 = std::min(x0, s_vq[i].x); x1 = std::max(x1, s_vq[i].x); y0 = std::min(y0, s_vq[i].y); y1 = std::max(y1, s_vq[i].y); }
+            static const float R[4][4] = {{0, 20, 55, 179.2f}, {153.6f, 173.6f, 55, 179.2f}, {-.8f, 173.6f, 55, 58.8f}, {0, 173.6f, 177.3f, 187.6f}};      // left, right, above, below: from the box's left edge
+            for (auto& r : R) if (std::fabs(x0 - at - r[0]) < 1.6f && std::fabs(x1 - at - r[1]) < 1.6f && std::fabs(y0 - r[2]) < 1.2f && std::fabs(y1 - r[3]) < 1.2f) { strips = now; if (now - drawn <= 1) draw = false; break; }
         }
     }
     // Ultrawide, "HUD at 16:9" (experimental): the game lays its 2D out for 16:9; at a wider aspect the sprites it

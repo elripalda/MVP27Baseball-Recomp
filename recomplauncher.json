@@ -8,7 +8,7 @@
       "id": "game",
       "role": "game",
       "label": "Your disc image of MVP 07 NCAA Baseball for PlayStation 2, USA, SLUS-21582 (.iso, .chd, .cso or .zso)",
-      "help": "The original, unchanged disc. College Baseball 27 comes with this game and is added by itself.",
+      "help": "The original MVP 07 NCAA Baseball disc, not the College Baseball 27 ISO. The mod is already in the game.",
       "formats": [
         {
           "type": "file",
@@ -135,7 +135,7 @@
   ],
   "exit_codes": {
     "20": "It couldn't find your disc image. Choose it again on this page.",
-    "21": "Your disc image can't be used. It has to be the original, unchanged MVP 07 NCAA Baseball for PlayStation 2, USA version (SLUS-21582).",
+    "21": "This disc image can't be used. Choose the original, unmodded MVP 07 NCAA Baseball (PS2, USA, SLUS-21582), not the College Baseball 27 ISO. The mod is already in the game.",
     "22": "There is not enough free space on this drive. The game needs about 2.5 GB more.",
     "23": "The game can't write to its own folder. Is the drive full or write-protected?",
     "24": "Files of the game are missing or damaged. Install it again.",
@@ -351,6 +351,385 @@
       }
     },
     {
+      "id": "sim_timing",
+      "label": "Game Timing",
+      "help": "Real-Time keeps the game's speed the same at any frame rate. Classic follows the frame rate, as on the PS2.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Classic",
+          "set": {
+            "sim_timing": "0"
+          }
+        },
+        {
+          "label": "Real-Time",
+          "set": {
+            "sim_timing": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "sim_timing": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "frameskip",
+      "label": "Frame Skip",
+      "help": "Automatic skips drawing a frame only when the PC falls behind.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "frameskip": "0"
+          }
+        },
+        {
+          "label": "Automatic",
+          "set": {
+            "frameskip": "1"
+          }
+        },
+        {
+          "label": "Draw 1 of 2",
+          "set": {
+            "frameskip": "2"
+          }
+        },
+        {
+          "label": "Draw 1 of 3",
+          "set": {
+            "frameskip": "3"
+          }
+        },
+        {
+          "label": "Draw 1 of 4",
+          "set": {
+            "frameskip": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "frameskip": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "draw_thread",
+      "label": "Graphics Thread",
+      "help": "Draws on a processor core of its own, for a steadier frame rate.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "draw_thread": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "draw_thread": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "draw_thread": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "show_fps",
+      "label": "FPS Counter",
+      "help": "The frame rate in a corner of the picture.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "show_fps": "0"
+          }
+        },
+        {
+          "label": "Simple",
+          "set": {
+            "show_fps": "1"
+          }
+        },
+        {
+          "label": "Detailed",
+          "set": {
+            "show_fps": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "show_fps": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "fps_corner",
+      "label": "Counter Position",
+      "help": "The corner the FPS counter sits in.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Top Left",
+          "set": {
+            "fps_corner": "0"
+          }
+        },
+        {
+          "label": "Top Right",
+          "set": {
+            "fps_corner": "1"
+          }
+        },
+        {
+          "label": "Bottom Left",
+          "set": {
+            "fps_corner": "2"
+          }
+        },
+        {
+          "label": "Bottom Right",
+          "set": {
+            "fps_corner": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "fps_corner": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "pause_unfocused",
+      "label": "Pause in the Background",
+      "help": "Pauses the game while you are in another window.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "pause_unfocused": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "pause_unfocused": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "pause_unfocused": "0"
+      }
+    },
+    {
+      "id": "film_look",
+      "label": "Picture Look",
+      "help": "A color style for the ballpark. The scoreboard keeps its own colors.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "film_look": "0"
+          }
+        },
+        {
+          "label": "Film",
+          "set": {
+            "film_look": "1"
+          }
+        },
+        {
+          "label": "Vivid",
+          "set": {
+            "film_look": "2"
+          }
+        },
+        {
+          "label": "Classic TV",
+          "set": {
+            "film_look": "3"
+          }
+        },
+        {
+          "label": "Golden Hour",
+          "set": {
+            "film_look": "4"
+          }
+        },
+        {
+          "label": "Cool",
+          "set": {
+            "film_look": "5"
+          }
+        },
+        {
+          "label": "Black and White",
+          "set": {
+            "film_look": "6"
+          }
+        }
+      ],
+      "defaults": {
+        "film_look": "0"
+      }
+    },
+    {
+      "id": "film_amount",
+      "label": "Look Strength",
+      "help": "How much of the picture look is mixed in.",
+      "group": "Display",
+      "slider": {
+        "key": "film_amount",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "film_amount": "100"
+      }
+    },
+    {
+      "id": "vignette",
+      "label": "Vignette",
+      "help": "Darkens the corners, as a camera lens does.",
+      "group": "Display",
+      "slider": {
+        "key": "vignette",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "vignette": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "grain",
+      "label": "Film Grain",
+      "help": "Fine moving grain over the ballpark.",
+      "group": "Display",
+      "slider": {
+        "key": "grain",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "grain": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "brightness",
+      "label": "Brightness",
+      "help": "Adds or removes light evenly.",
+      "group": "Display",
+      "slider": {
+        "key": "brightness",
+        "min": -50,
+        "max": 50,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "brightness": "0"
+      },
+      "advanced": true
+    },
+    {
+      "id": "contrast",
+      "label": "Contrast",
+      "help": "The distance between dark and bright.",
+      "group": "Display",
+      "slider": {
+        "key": "contrast",
+        "min": 50,
+        "max": 150,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "contrast": "100"
+      },
+      "advanced": true
+    },
+    {
+      "id": "saturation",
+      "label": "Saturation",
+      "help": "How strong the colors are.",
+      "group": "Display",
+      "slider": {
+        "key": "saturation",
+        "min": 0,
+        "max": 200,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "saturation": "100"
+      },
+      "advanced": true
+    },
+    {
+      "id": "gamma",
+      "label": "Gamma",
+      "help": "Brightens or darkens the mid-tones.",
+      "group": "Display",
+      "slider": {
+        "key": "gamma",
+        "min": 50,
+        "max": 200,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "gamma": "100"
+      },
+      "advanced": true
+    },
+    {
+      "id": "crt",
+      "label": "Retro Effect",
+      "help": "Imitates a TV of the era.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "crt": "0"
+          }
+        },
+        {
+          "label": "Scanlines",
+          "set": {
+            "crt": "1"
+          }
+        },
+        {
+          "label": "CRT Screen",
+          "set": {
+            "crt": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "crt": "0"
+      }
+    },
+    {
       "id": "preset",
       "label": "Graphics Preset",
       "help": "Sets the options below in one go. Until you choose something here, the game picks what suits your graphics card.",
@@ -414,6 +793,21 @@
             "field_detail": "2",
             "background_blur": "1",
             "round": "1"
+          }
+        },
+        {
+          "label": "Handheld",
+          "set": {
+            "resolution": "1",
+            "aa": "4",
+            "aniso": "4",
+            "sharpen": "0",
+            "texture_quality": "1",
+            "shadow_quality": "0",
+            "shade_quality": "0",
+            "field_detail": "0",
+            "background_blur": "0",
+            "round": "0"
           }
         },
         {
@@ -484,7 +878,7 @@
     {
       "id": "auto_quality",
       "label": "Automatic Quality",
-      "help": "Lowers Supersampling a little when the graphics card can't keep up.",
+      "help": "Draws the picture a little smaller when the graphics card can't keep up.",
       "group": "Graphics",
       "choices": [
         {
@@ -776,162 +1170,6 @@
       "advanced": true
     },
     {
-      "id": "frameskip",
-      "label": "Frame Skip",
-      "help": "Automatic skips drawing a frame only when the PC falls behind.",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "frameskip": "0"
-          }
-        },
-        {
-          "label": "Automatic",
-          "set": {
-            "frameskip": "1"
-          }
-        },
-        {
-          "label": "Draw 1 of 2",
-          "set": {
-            "frameskip": "2"
-          }
-        },
-        {
-          "label": "Draw 1 of 3",
-          "set": {
-            "frameskip": "3"
-          }
-        },
-        {
-          "label": "Draw 1 of 4",
-          "set": {
-            "frameskip": "4"
-          }
-        }
-      ],
-      "defaults": {
-        "frameskip": "1"
-      },
-      "advanced": true
-    },
-    {
-      "id": "show_fps",
-      "label": "FPS Counter",
-      "help": "The frame rate in a corner of the picture.",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "show_fps": "0"
-          }
-        },
-        {
-          "label": "Simple",
-          "set": {
-            "show_fps": "1"
-          }
-        },
-        {
-          "label": "Detailed",
-          "set": {
-            "show_fps": "2"
-          }
-        }
-      ],
-      "defaults": {
-        "show_fps": "0"
-      },
-      "advanced": true
-    },
-    {
-      "id": "fps_corner",
-      "label": "Counter Position",
-      "help": "The corner the FPS counter sits in.",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Top Left",
-          "set": {
-            "fps_corner": "0"
-          }
-        },
-        {
-          "label": "Top Right",
-          "set": {
-            "fps_corner": "1"
-          }
-        },
-        {
-          "label": "Bottom Left",
-          "set": {
-            "fps_corner": "2"
-          }
-        },
-        {
-          "label": "Bottom Right",
-          "set": {
-            "fps_corner": "3"
-          }
-        }
-      ],
-      "defaults": {
-        "fps_corner": "0"
-      },
-      "advanced": true
-    },
-    {
-      "id": "sim_timing",
-      "label": "Game Timing",
-      "help": "Real-Time keeps the game's speed the same at any frame rate. Classic follows the frame rate, as on the PS2.",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Classic",
-          "set": {
-            "sim_timing": "0"
-          }
-        },
-        {
-          "label": "Real-Time",
-          "set": {
-            "sim_timing": "1"
-          }
-        }
-      ],
-      "defaults": {
-        "sim_timing": "1"
-      },
-      "advanced": true
-    },
-    {
-      "id": "draw_thread",
-      "label": "Graphics Thread",
-      "help": "Draws on a processor core of its own, for a steadier frame rate.",
-      "group": "Graphics",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "draw_thread": "0"
-          }
-        },
-        {
-          "label": "On",
-          "set": {
-            "draw_thread": "1"
-          }
-        }
-      ],
-      "defaults": {
-        "draw_thread": "1"
-      },
-      "advanced": true
-    },
-    {
       "id": "tex_replace",
       "label": "HD Textures",
       "help": "The new menus, logos and graphics. Off shows the 2007 originals.",
@@ -952,6 +1190,252 @@
       ],
       "defaults": {
         "tex_replace": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "lighting",
+      "label": "Enhanced Lighting",
+      "help": "The light on the ballpark. Realistic has the natural colors of a camera at the game.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "lighting": "0"
+          }
+        },
+        {
+          "label": "Realistic",
+          "set": {
+            "lighting": "4"
+          }
+        },
+        {
+          "label": "Broadcast",
+          "set": {
+            "lighting": "1"
+          }
+        },
+        {
+          "label": "Vivid",
+          "set": {
+            "lighting": "2"
+          }
+        },
+        {
+          "label": "Cinematic",
+          "set": {
+            "lighting": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "lighting": "4"
+      }
+    },
+    {
+      "id": "hour",
+      "label": "Time of Day",
+      "help": "For Exhibition the Select Stadium page decides.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Day",
+          "set": {
+            "hour": "0"
+          }
+        },
+        {
+          "label": "Evening",
+          "set": {
+            "hour": "1"
+          }
+        },
+        {
+          "label": "Night",
+          "set": {
+            "hour": "2"
+          }
+        },
+        {
+          "label": "Mixed",
+          "set": {
+            "hour": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "hour": "3"
+      }
+    },
+    {
+      "id": "weather",
+      "label": "Weather",
+      "help": "For Exhibition the Select Stadium page decides. Dynasty games have the weather of their region.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Clear",
+          "set": {
+            "weather": "0"
+          }
+        },
+        {
+          "label": "Overcast",
+          "set": {
+            "weather": "1"
+          }
+        },
+        {
+          "label": "Fog",
+          "set": {
+            "weather": "2"
+          }
+        },
+        {
+          "label": "Rain",
+          "set": {
+            "weather": "3"
+          }
+        },
+        {
+          "label": "Mixed",
+          "set": {
+            "weather": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "weather": "4"
+      }
+    },
+    {
+      "id": "time_passes",
+      "label": "Time Passes",
+      "help": "An afternoon game can end under the lights.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "time_passes": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "time_passes": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "time_passes": "1"
+      }
+    },
+    {
+      "id": "cloud_shadows",
+      "label": "Cloud Shadows",
+      "help": "Shadows of clouds drift over the field on clear days.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "cloud_shadows": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "cloud_shadows": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "cloud_shadows": "1"
+      },
+      "advanced": true
+    },
+    {
+      "id": "lamp_glow",
+      "label": "Tower Light Glow",
+      "help": "The halo around the stadium lights at night.",
+      "group": "Graphics",
+      "slider": {
+        "key": "lamp_glow",
+        "min": 0,
+        "max": 200,
+        "step": 10,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "lamp_glow": "40"
+      },
+      "advanced": true
+    },
+    {
+      "id": "background_blur",
+      "label": "Background Blur",
+      "help": "The camera focuses on the pitcher and the field, the stands go soft.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "background_blur": "0"
+          }
+        },
+        {
+          "label": "Batting",
+          "set": {
+            "background_blur": "1"
+          }
+        },
+        {
+          "label": "Batting and Pitching",
+          "set": {
+            "background_blur": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "background_blur": "1"
+      }
+    },
+    {
+      "id": "bokeh",
+      "label": "Bokeh Size",
+      "help": "How far out of focus the background is.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Small",
+          "set": {
+            "bokeh": "0"
+          }
+        },
+        {
+          "label": "Medium",
+          "set": {
+            "bokeh": "1"
+          }
+        },
+        {
+          "label": "Large",
+          "set": {
+            "bokeh": "2"
+          }
+        },
+        {
+          "label": "Extra Large",
+          "set": {
+            "bokeh": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "bokeh": "1"
       },
       "advanced": true
     },
@@ -1070,452 +1554,6 @@
       ],
       "defaults": {
         "intro_movies": "1"
-      }
-    },
-    {
-      "id": "lighting",
-      "label": "Enhanced Lighting",
-      "help": "The light on the ballpark. Realistic has the natural colors of a camera at the game.",
-      "group": "Ballpark",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "lighting": "0"
-          }
-        },
-        {
-          "label": "Realistic",
-          "set": {
-            "lighting": "4"
-          }
-        },
-        {
-          "label": "Broadcast",
-          "set": {
-            "lighting": "1"
-          }
-        },
-        {
-          "label": "Vivid",
-          "set": {
-            "lighting": "2"
-          }
-        },
-        {
-          "label": "Cinematic",
-          "set": {
-            "lighting": "3"
-          }
-        }
-      ],
-      "defaults": {
-        "lighting": "4"
-      }
-    },
-    {
-      "id": "hour",
-      "label": "Time of Day",
-      "help": "For Exhibition the Select Stadium page decides.",
-      "group": "Ballpark",
-      "choices": [
-        {
-          "label": "Day",
-          "set": {
-            "hour": "0"
-          }
-        },
-        {
-          "label": "Evening",
-          "set": {
-            "hour": "1"
-          }
-        },
-        {
-          "label": "Night",
-          "set": {
-            "hour": "2"
-          }
-        },
-        {
-          "label": "Mixed",
-          "set": {
-            "hour": "3"
-          }
-        }
-      ],
-      "defaults": {
-        "hour": "3"
-      }
-    },
-    {
-      "id": "weather",
-      "label": "Weather",
-      "help": "For Exhibition the Select Stadium page decides. Dynasty games have the weather of their region.",
-      "group": "Ballpark",
-      "choices": [
-        {
-          "label": "Clear",
-          "set": {
-            "weather": "0"
-          }
-        },
-        {
-          "label": "Overcast",
-          "set": {
-            "weather": "1"
-          }
-        },
-        {
-          "label": "Fog",
-          "set": {
-            "weather": "2"
-          }
-        },
-        {
-          "label": "Rain",
-          "set": {
-            "weather": "3"
-          }
-        },
-        {
-          "label": "Mixed",
-          "set": {
-            "weather": "4"
-          }
-        }
-      ],
-      "defaults": {
-        "weather": "4"
-      }
-    },
-    {
-      "id": "time_passes",
-      "label": "Time Passes",
-      "help": "An afternoon game can end under the lights.",
-      "group": "Ballpark",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "time_passes": "0"
-          }
-        },
-        {
-          "label": "On",
-          "set": {
-            "time_passes": "1"
-          }
-        }
-      ],
-      "defaults": {
-        "time_passes": "1"
-      }
-    },
-    {
-      "id": "cloud_shadows",
-      "label": "Cloud Shadows",
-      "help": "Shadows of clouds drift over the field on clear days.",
-      "group": "Ballpark",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "cloud_shadows": "0"
-          }
-        },
-        {
-          "label": "On",
-          "set": {
-            "cloud_shadows": "1"
-          }
-        }
-      ],
-      "defaults": {
-        "cloud_shadows": "1"
-      },
-      "advanced": true
-    },
-    {
-      "id": "lamp_glow",
-      "label": "Tower Light Glow",
-      "help": "The halo around the stadium lights at night.",
-      "group": "Ballpark",
-      "slider": {
-        "key": "lamp_glow",
-        "min": 0,
-        "max": 200,
-        "step": 10,
-        "format": "%.0f"
-      },
-      "defaults": {
-        "lamp_glow": "40"
-      },
-      "advanced": true
-    },
-    {
-      "id": "background_blur",
-      "label": "Background Blur",
-      "help": "The camera focuses on the pitcher and the field, the stands go soft.",
-      "group": "Ballpark",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "background_blur": "0"
-          }
-        },
-        {
-          "label": "Batting",
-          "set": {
-            "background_blur": "1"
-          }
-        },
-        {
-          "label": "Batting and Pitching",
-          "set": {
-            "background_blur": "2"
-          }
-        }
-      ],
-      "defaults": {
-        "background_blur": "1"
-      }
-    },
-    {
-      "id": "bokeh",
-      "label": "Bokeh Size",
-      "help": "How far out of focus the background is.",
-      "group": "Ballpark",
-      "choices": [
-        {
-          "label": "Small",
-          "set": {
-            "bokeh": "0"
-          }
-        },
-        {
-          "label": "Medium",
-          "set": {
-            "bokeh": "1"
-          }
-        },
-        {
-          "label": "Large",
-          "set": {
-            "bokeh": "2"
-          }
-        },
-        {
-          "label": "Extra Large",
-          "set": {
-            "bokeh": "3"
-          }
-        }
-      ],
-      "defaults": {
-        "bokeh": "1"
-      },
-      "advanced": true
-    },
-    {
-      "id": "film_look",
-      "label": "Picture Look",
-      "help": "A color style for the ballpark. The scoreboard keeps its own colors.",
-      "group": "Image",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "film_look": "0"
-          }
-        },
-        {
-          "label": "Film",
-          "set": {
-            "film_look": "1"
-          }
-        },
-        {
-          "label": "Vivid",
-          "set": {
-            "film_look": "2"
-          }
-        },
-        {
-          "label": "Classic TV",
-          "set": {
-            "film_look": "3"
-          }
-        },
-        {
-          "label": "Golden Hour",
-          "set": {
-            "film_look": "4"
-          }
-        },
-        {
-          "label": "Cool",
-          "set": {
-            "film_look": "5"
-          }
-        },
-        {
-          "label": "Black and White",
-          "set": {
-            "film_look": "6"
-          }
-        }
-      ],
-      "defaults": {
-        "film_look": "0"
-      }
-    },
-    {
-      "id": "film_amount",
-      "label": "Look Strength",
-      "help": "How much of the picture look is mixed in.",
-      "group": "Image",
-      "slider": {
-        "key": "film_amount",
-        "min": 0,
-        "max": 100,
-        "step": 5,
-        "format": "%.0f"
-      },
-      "defaults": {
-        "film_amount": "100"
-      }
-    },
-    {
-      "id": "vignette",
-      "label": "Vignette",
-      "help": "Darkens the corners, as a camera lens does.",
-      "group": "Image",
-      "slider": {
-        "key": "vignette",
-        "min": 0,
-        "max": 100,
-        "step": 5,
-        "format": "%.0f"
-      },
-      "defaults": {
-        "vignette": "0"
-      },
-      "advanced": true
-    },
-    {
-      "id": "grain",
-      "label": "Film Grain",
-      "help": "Fine moving grain over the ballpark.",
-      "group": "Image",
-      "slider": {
-        "key": "grain",
-        "min": 0,
-        "max": 100,
-        "step": 5,
-        "format": "%.0f"
-      },
-      "defaults": {
-        "grain": "0"
-      },
-      "advanced": true
-    },
-    {
-      "id": "brightness",
-      "label": "Brightness",
-      "help": "Adds or removes light evenly.",
-      "group": "Image",
-      "slider": {
-        "key": "brightness",
-        "min": -50,
-        "max": 50,
-        "step": 5,
-        "format": "%.0f"
-      },
-      "defaults": {
-        "brightness": "0"
-      },
-      "advanced": true
-    },
-    {
-      "id": "contrast",
-      "label": "Contrast",
-      "help": "The distance between dark and bright.",
-      "group": "Image",
-      "slider": {
-        "key": "contrast",
-        "min": 50,
-        "max": 150,
-        "step": 5,
-        "format": "%.0f"
-      },
-      "defaults": {
-        "contrast": "100"
-      },
-      "advanced": true
-    },
-    {
-      "id": "saturation",
-      "label": "Saturation",
-      "help": "How strong the colors are.",
-      "group": "Image",
-      "slider": {
-        "key": "saturation",
-        "min": 0,
-        "max": 200,
-        "step": 5,
-        "format": "%.0f"
-      },
-      "defaults": {
-        "saturation": "100"
-      },
-      "advanced": true
-    },
-    {
-      "id": "gamma",
-      "label": "Gamma",
-      "help": "Brightens or darkens the mid-tones.",
-      "group": "Image",
-      "slider": {
-        "key": "gamma",
-        "min": 50,
-        "max": 200,
-        "step": 5,
-        "format": "%.0f"
-      },
-      "defaults": {
-        "gamma": "100"
-      },
-      "advanced": true
-    },
-    {
-      "id": "crt",
-      "label": "Retro Effect",
-      "help": "Imitates a TV of the era.",
-      "group": "Image",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "crt": "0"
-          }
-        },
-        {
-          "label": "Scanlines",
-          "set": {
-            "crt": "1"
-          }
-        },
-        {
-          "label": "CRT Screen",
-          "set": {
-            "crt": "2"
-          }
-        }
-      ],
-      "defaults": {
-        "crt": "0"
       }
     },
     {
@@ -3159,29 +3197,6 @@
       ],
       "defaults": {
         "fight_songs": "0"
-      }
-    },
-    {
-      "id": "pause_unfocused",
-      "label": "Pause in the Background",
-      "help": "Pauses the game while you are in another window.",
-      "group": "Game",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "pause_unfocused": "0"
-          }
-        },
-        {
-          "label": "On",
-          "set": {
-            "pause_unfocused": "1"
-          }
-        }
-      ],
-      "defaults": {
-        "pause_unfocused": "0"
       }
     },
     {

@@ -4,7 +4,7 @@
 // division: the new one opens its window where this one is, both show the title picture, and it goes to the main menu by itself.
 
 static const char* const kRoman[3] = {"I", "II", "III"};
-static void div_load() { const ModIsoInfo m = modiso_state(); s_divs = m.installed && m.problem.empty() ? std::max(1, std::min(3, m.divisions)) : 0; for (int d = 0; d < 3; d++) s_div[d] = d < s_divs ? modiso_info(d + 1) : ModIsoInfo(); }
+static void div_load() { const ModIsoInfo m = modiso_state(); s_divs = m.installed && m.problem.empty() ? std::max(1, std::min(3, m.divisions)) : 0; for (int d = 0; d < 3; d++) s_div[d] = d < s_divs ? modiso_info(d + 1) : ModIsoInfo(); extern std::atomic<int> g_div_sign; g_div_sign = g_settings.mod_iso ? s_divs : 0; }
 static int div_now() { return s_divs && g_settings.mod_iso ? std::min(s_divs, std::max(1, g_settings.division)) - 1 : -1; }
 static std::string div_name(int d) { return std::string("Division ") + kRoman[d]; }
 
@@ -65,6 +65,7 @@ static void div_choose(int d) {
     ask("Switch to " + div_name(d), "The game goes back to the main menu. Progress you have not saved is lost.", {"Switch", "Keep Playing"}, 1, [d](int i) { if (!i) div_switch(d); });
 }
 static void div_nav(int key) {
+    if (key == 2 || key == 7) key = 0; else if (key == 3 || key == 6) key = 1;
     if (key == 0 || key == 1) { s_div_sel = (s_div_sel + (key ? 1 : 2)) % 3; s_sel_t = host_time_ns(); } else if (key == 4) div_choose(s_div_sel); else if (key == 5) div_back();
 }
 

@@ -195,11 +195,18 @@ void hle_names_give(EEContext* c) {
 // After the title the game asks at every start whether players have names or numbers, until options are saved. It gets the answer "names" here;
 // what the player picks and saves in Options is left alone. Options: +464 was asked, +460 0 names, 1 numbers.
 void f_0076fea8_orig(EEContext* c); void f_00195458(EEContext* c); void f_00195560(EEContext* c);
+// At the start the game shows the makers' names for 4 seconds at least (0x2a3728: it goes round in a circle until they are over) and does nothing else in the meantime. Our title picture lies over them.
+// Before that it paints the empty screen a hundred times or so, until an old television has found the picture (0x2a2de8, as often as 0x859ac0 says)
+void title_hurry() { static const bool as_it_was = std::getenv("MVP_LONG_TITLE") != nullptr; if (as_it_was) return; const u32 shown = ee_rd<u32>(0x85ef64), now = ee_rd<u32>(0x87afac); if (shown && shown <= now && now - shown < 240) ee_wr<u32>(0x85ef64, now - 240); if (ee_rd<s32>(0x859ac0) > 4) ee_wr<u32>(0x859ac0, 4); }
+u64 g_title_ready = 0;                                                  // the title waits for START, since this vsync
 void hle_first_screens(EEContext* c) {
     static bool fresh = false;
     const u32 me = c->r[4].UW[0], g = ee_rd<u32>(0x857e70), o = g ? ee_rd<u32>(g) : 0, step = ee_rd<u32>(me + 684);
     if (o && !ee_rd<u32>(o + 464)) { ee_wr<u32>(o + 464, 1); ee_wr<u32>(o + 460, 0); fresh = true; }
+    // What the game waits for here is only time: 5 seconds for a page with the makers' names and 4 for the flight of its old logo. Our title picture covers both, so they are left out.
+    { extern bool sb_title_covers(); const u32 now = ee_rd<u32>(0x87afac); static u32 shown = 0; if (sb_title_covers() && !std::getenv("MVP_LONG_TITLE")) { if (step == 0 && ee_rd<u32>(0x98b178) + 300 > now) ee_wr<u32>(0x98b178, now - 300); if (step == 2) { if (!shown) shown = now; if (now - shown >= 12 && ee_rd<u32>(me + 716) + 240 > now) ee_wr<u32>(me + 716, now - 240); } } }
     f_0076fea8_orig(c);
+    if (step == 3 && !g_title_ready) { u64 kernel_vblank_count(); g_title_ready = kernel_vblank_count(); }
     if (fresh && step != 12 && ee_rd<u32>(me + 684) == 12) {               // the step in which the question's answer writes the names into the rosters
         fresh = false; const GPR128 v0 = c->r[2]; c->r[4].UD[0] = g; f_00195458(c); c->r[2] = v0;
         rlog("names", "players have names");
@@ -409,6 +416,14 @@ void hle_movie(EEContext* c) {
     }
     f_001e4410_orig(c);
     if (skip && ee_rd<u32>(player + 8) < 91) { g_movie_skip = true; g_movie_skip_end = g_game_frames + 600; }                // only if the player took it, and never for ever
+}
+
+// The steps before the title: notes about the memory card, the EA logo (film 9), the game's own intro (film 11). The game itself knows a way past both films (0x859b18 isn't 0). Started and then broken off with START
+// (hle_movie) the logo ran on for three and a half seconds behind the title picture, and as long as a film is left out there is no sound
+void f_00771908_orig(EEContext* c);
+void hle_intro_steps(EEContext* c) {
+    extern bool g_own_intro; const u32 next = ee_rd<u32>(c->r[4].UW[0] + 684) + 1, was = ee_rd<u32>(0x859b18);
+    const bool past = (!g_settings.intro_movies || g_own_intro) && next >= 5 && next <= 7 && !std::getenv("MVP_LONG_TITLE"); if (past) ee_wr<u32>(0x859b18, 1); f_00771908_orig(c); if (past) ee_wr<u32>(0x859b18, was);
 }
 
 // Which page comes on. And two questions the pages ask while a game is being set up: about the pitcher, about a man of one of the schools. If nobody is there yet the answer

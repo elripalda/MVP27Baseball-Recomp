@@ -11,7 +11,7 @@ HOW TO PLAY
 5. Play ball.
 
 You need your own disc. None of the game's files are in this download: the mod is stored as differences to your disc.
-Use the original disc image. An image that already has a mod on it won't work: the mod is part of this download.
+Use the original MVP 07 NCAA Baseball ISO, not the College Baseball 27 ISO. The mod is already in this download.
 
 YOU NEED
 @SPECS@
@@ -26,7 +26,9 @@ Buttons       Settings, Controls. PlayStation, Xbox and keyboard, all of them ca
 THIS IS A BETA
 Expect a few rough edges. Zone Hitting and frame rates over 60 are marked Beta or Experimental because they are.
 Something broke? In the launcher choose Report a Bug, or tell us on Discord: https://discord.gg/FUzqGM2cvf
-Please send the log from the logs folder along. It helps more than anything else.
+Please send the log along. It helps more than anything else. It is the file mvp07.log next to MVP27.exe.
+If the game crashed and you have started it again since, send mvp07-1.log.
+With RecompLauncher: mvp27.log in the game's logs folder, or mvp27-1.log after a crash and a new start.
 
 This is a fan project. It is not made, approved or supported by Electronic Arts, the NCAA, ESPN or any school.
 Credits are in CREDITS.txt, licenses in LICENSES.txt.

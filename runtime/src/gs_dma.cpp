@@ -465,7 +465,7 @@ static void vif1_dma_exec(u32 base, u32 chcr, u32 madr, u32 qwc, u32 tadr, u64 f
 }
 void gt_push_kick(int ch, u32 base, u32 chcr, u32 madr, u32 qwc, u32 tadr, u64 frame);
 static void vif1_dma(u32 base, u32 chcr) {
-    g_game_frames++; { extern void pad_trace(const char*); pad_trace("the vblank starts the list"); }
+    g_game_frames++; { extern void pace_game_frame(); pace_game_frame(); } { extern void pad_trace(const char*); pad_trace("the vblank starts the list"); }
     extern void sim_timing_frame(u64); sim_timing_frame(host_time_ns());   // real-time step for this frame
     static const int s_fps_n = std::getenv("MVP_FPS") ? std::max(20, std::atoi(std::getenv("MVP_FPS"))) : 300; if (s_fps_log && g_game_frames % s_fps_n == 0) {        // MVP_FPS=1: print speed every 300 frames
         static u64 last_t = 0, last_vb = 0, last_tk = 0; extern u64 kernel_vblank_count();
@@ -590,7 +590,7 @@ struct DtCmd { u8 op = 0; u64 a = 0, b = 0; GtCmd c{}; std::function<void()> fn;
 static const u32 DT_CAP = 1 << 12; static DtCmd s_dq[DT_CAP]; alignas(64) static std::atomic<u32> s_dq_head{0}; alignas(64) static std::atomic<u32> s_dq_tail{0};
 static std::mutex s_dq_mx; static std::condition_variable s_dq_cv; static std::atomic<bool> s_dt_sleeps{false};
 u64 g_dt_wait_ns = 0, g_dt_busy_ns = 0; void host_sent_messages(); static inline void vt_pause(); static void dt_exec(DtCmd& d);
-static bool dt_idle() { return s_dq_tail.load(std::memory_order_acquire) == s_dq_head.load(std::memory_order_relaxed); }
+static bool dt_idle() { return s_dq_tail.load(std::memory_order_acquire) == s_dq_head.load(std::memory_order_relaxed); } bool dt_free() { return dt_idle(); }
 static void dt_push(DtCmd&& d) {
     const u32 h = s_dq_head.load(std::memory_order_relaxed); while (h - s_dq_tail.load(std::memory_order_acquire) >= DT_CAP) std::this_thread::yield();
     s_dq[h % DT_CAP] = std::move(d); s_dq_head.store(h + 1, std::memory_order_seq_cst);
@@ -603,11 +603,12 @@ static void dt_wait() {                             // main thread: until everyt
     g_dt_wait_ns += host_time_ns() - t0;
 }
 static void dt_main() {
-    t_on_dt = true; { extern void host_thread_cores(bool); host_thread_cores(true); }
+    t_on_dt = true; { extern void host_thread_cores(bool); host_thread_cores(true); } { extern void prof_thread(const char*); prof_thread("draw"); }
     for (int idle = 0;;) {
         const u32 t = s_dq_tail.load(std::memory_order_relaxed);
         if (t != s_dq_head.load(std::memory_order_acquire)) { const u64 t0 = host_time_ns(); DtCmd& d = s_dq[t % DT_CAP]; dt_exec(d); d.fn = nullptr; s_dq_tail.store(t + 1, std::memory_order_release); g_dt_busy_ns += host_time_ns() - t0; idle = 0; continue; }
         if (++idle < 4000) { vt_pause(); if ((idle & 63) == 0) std::this_thread::yield(); continue; }
+        { extern void frontend_ring(); frontend_ring(); }
         std::unique_lock<std::mutex> lk(s_dq_mx); s_dt_sleeps = true; if (s_dq_tail.load() == s_dq_head.load(std::memory_order_seq_cst)) s_dq_cv.wait_for(lk, std::chrono::milliseconds(2)); s_dt_sleeps = false;
     }
 }
@@ -672,7 +673,7 @@ void vt_gif(const u8* data, u32 qwc, int path) {
 static void vt_out_cmd(const GtCmd& c) { vo_put(VO_CMD, 0, &c, sizeof c); }
 static void vt_frame(u64 frame) { extern void gs_frame_begin(u64 frame); if (vt_worker()) vo_put(VO_FRAME, 0, &frame, 8); else gs_frame_begin(frame); }
 static void gt_main() {
-    t_on_gt = true; { extern void host_thread_cores(bool); host_thread_cores(true); }
+    t_on_gt = true; { extern void host_thread_cores(bool); host_thread_cores(true); } { extern void prof_thread(const char*); prof_thread("3d"); }
     int idle = 0;
     for (;;) {
         u32 t = s_gt_tail.load(std::memory_order_relaxed);
@@ -698,7 +699,13 @@ static void gt_start() {
     { const char* v = std::getenv("MVP_VT"); s_vt = !s_gt_on && (v ? v[0] == '1' : std::thread::hardware_concurrency() >= 2); if (s_vt) s_vo = (u8*)std::malloc(VO_CAP); s_vt = s_vt && s_vo; }
     if (!s_gt_on && !s_vt) return;
     {   // one more core for the drawing. Not with a presenter that belongs to the main thread
-        extern bool frontend_can_lend(); const char* v = std::getenv("MVP_DT"); s_dt = s_vt && (v ? v[0] == '1' : g_settings.draw_thread && std::thread::hardware_concurrency() >= 4) && frontend_can_lend();
+        extern bool frontend_can_lend(); const char* v = std::getenv("MVP_DT"); 
+#if defined(__APPLE__)
+        s_dt = s_vt && v && v[0] == '1' && frontend_can_lend();      // (on a Mac the window's drawing belongs to the main thread)
+#else
+        s_dt = s_vt && (v ? v[0] == '1' : g_settings.draw_thread && std::thread::hardware_concurrency() >= 4) && frontend_can_lend();
+#endif
+
     }
 #ifndef _WIN32
     sigset_t all, old; sigfillset(&all); pthread_sigmask(SIG_BLOCK, &all, &old);

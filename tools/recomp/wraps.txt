@@ -7,6 +7,7 @@
 0x0026f518  hle_nav_tick               # likewise, when the game shows or hides one by another way
 0x00202eb8  hle_text_set               # rows of dashes (the box score) stay empty where a mod draws the lines
 0x0076ed10  hle_learn_page             # Learn MVP: a film that is not on the disc is said to be missing, instead of the EA logo without end
+0x00771908  hle_intro_steps            # the steps before the title: straight past the two films when they are not wanted
 0x001e4410  hle_movie                  # the two movies at the start can be left out (setting intro_movies)
 0x004c85c8  hle_field_point           # where a point of the field is on the screen (labels over players, pitch history): in widescreen
 0x0076fea8  hle_first_screens         # what comes after the title: "names or numbers?" is answered with names until the player chooses in Options

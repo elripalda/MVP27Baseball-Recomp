@@ -1,3 +1,4 @@
+#include "opt_rows.h"
 // ---------------------------------------------------------------- the menus ("Scorebook", drawn by Ripalda): the field behind them, the rail with the helmet, the title board, sheets of paper and
 // boards of wood wherever the layouts have a place for one (tools/espn/theme.py puts small marks there), and what moves. Numbers: pixels of a 4K picture; what is handed over is 1920 x 1080
 enum { SB_FIELD = 100, SB_FRONT, SB_TITLE, SB_PAPER = 110, SB_PINE, SB_STRIP, SB_FOCUS, SB_CELL, SB_SHADE, SB_BLACK, SB_RULE, SB_BOARD, SB_NOTE, SB_PLATE, SB_LINE, SB_PAGE = 140 };
@@ -106,6 +107,7 @@ static void sb_front_load(const std::string& dir) {
 }
 static struct { int page = -1, row = 0, was = 0; double since = 0, moved = 0, in = -1e9, seen = 0, card = 0; } s_fm; static std::atomic<uint64_t> g_sb_front_at{0};
 static void sb_stage_front(float a, float ms, float kx, float ky) {
+    { static int was = -1, said = 0; const BcTex& P = sb_art(kx, ky); const int is = (P.id ? 1 : 0) | (a > .01f ? 2 : 0); if (is != was && said++ < 12) fprintf(stderr, "[art] main menu: cover picture %s (texture %u), strength %.2f\n", P.id ? "is drawn" : "is not there yet", P.id, a); was = is; }      // (for the log of a player who doesn't see it)
     const double t = s_sb_clock; const float T = (float)(t / 1000); if (t - s_fm.seen > 700) { s_fm.in = t; } s_fm.seen = t; if (!s_first_in) s_first_in = s_fm.in; const float in = s_fm.in == s_first_in ? out3((float)((t - s_fm.in) / 560)) : 1;
     const BcTex& A = sb_art(kx, ky); if (!A.id) { sb_flat(0x0a0c0e, {0, 0, 1920, 1080}, a); s_late = true; } const float z = 1.03f + .022f * std::sin(T * .13f), ax = 1360, ay = 420; sbq(A, ax - ax * z + 9 * std::sin(T * .17f), ay - ay * z, 1920 * z, 1080 * z, 0, 0, 1, 1, a);
     const BcTex& G = sb_glow(kx, ky); sbq(G, 1000 + 420 * std::sin(T * .09f), -700 + 120 * std::cos(T * .07f), 1500, 1400, 0, 0, 1, 1, a * .22f); sb_dusts(a * .8f, kx, ky, 860, 1920, 1000);
@@ -140,12 +142,25 @@ static void sb_exit_box(float a, float kx, float ky) {
     piece(picture(5402, "exit box", 2, 0, 0, 1400, 420, kx, ky, [] { return [](BcCanvas& c) { static const BcFont H = {"poppins-800", 70, 1, 8, 0xf8f5e9}; c.centre(H, 700, 83, "EXIT THE GAME?"); c.centre(T, 700, 232, "The game closes and you are back on your desktop."); c.centre(T, 700, 304, "What you have saved stays."); }; }), r.x, r.y, kx, ky, al);
     static auto mine = s_fr; const auto game = s_fr; const int row = s_fm.row; s_fr = mine; s_fr.row = last == 1 ? 0 : 1; s_fr.dim = 0; sb_board(SB_RULE, {r.x, r.y + r.h - 148, r.w, 1.5f}, al, kx, ky); sb_lines(Q, 900, {r.x, r.y + r.h - 148, r.w, 148}, al, 0, false, 5403, kx, ky); mine = s_fr; s_fr = game; s_fm.row = row; if (!now && up <= .05f) mine.bar.there = false;
 }
-static void sb_front(float a, float ms, int page, float kx, float ky) { s_dyn_open = false;
-    auto i = s_front.find(page); if (i == s_front.end()) return; const SbPageText& P = i->second; const double t = s_sb_clock; if (s_fm.page != page) { s_fm.page = page; s_fm.since = t; s_fr.row = -1; } { extern std::atomic<int> g_extra_row; if (page == 15 && s_fr.row >= 0 && g_extra_row > 0) s_fr.row = g_extra_row; if (page == 0 && s_fr.row >= 0) { if (g_exit_row) s_fr.row = (int)P.row.size() - 1; else if (const int aim = g_front_aim; aim >= 0) s_fr.row = aim; } }      // (EA Sports Extras: the lines after the first one are the runtime's own)
+std::atomic<int> g_front_page{-1}; std::atomic<uint64_t> g_front_at{0}, g_sb_note_at{0};      // the page whose lines were drawn last, and when; the picture in which the game asked something
+// Options: the game has nine lines of its own there; what is shown is the list of opt_rows.h (chosen in frontend_opts.inc)
+static const SbPageText& sb_front_text(int page) {
+    static const SbPageText O = [] { SbPageText o{"OPTIONS", "OPTIONS", 680, OPT_ROWS > 9 ? 116.f : 144.f, {}}; for (const OptRow& r : kOptRows) o.row.push_back({r.label, {}}); return o; }(); return page == 13 ? O : s_front[page];
+}
+// the main menu: a sign at the lower right with the division that is played. L1 and R1 go on to the page where it is changed
+std::atomic<int> g_div_sign{0};                                            // how many divisions there are, 0: no sign
+static void sb_div_sign(float a, float kx, float ky) {
+    if (g_div_sign < 2) return; extern int modiso_division(); const int d = modiso_division(); const SbBox r = {1316, 846, 520, 104}; sb_board(SB_BOARD, r, a, kx, ky);
+    piece(picture(5410, "div" + std::to_string(d) + bk(), 2, 0, 0, 1040, 208, kx, ky, [=] { return [=](BcCanvas& c) {
+        static const BcFont S = {"barlow-700", 46, 1, 42, 0xe0dfd5}; BcFont T = SB_COLL; T.size = d == 3 ? 92 : 104; c.centre(T, 520, 114, d == 3 ? "DIVISION III" : d == 2 ? "DIVISION II" : "DIVISION I"); c.centre(S, 520, 176, "CHANGE DIVISION");
+        for (int i = 0; i < 2; i++) { const int ic = i ? IC_R1 : IC_L1; const float h = 62, w = h * pad_pic_aspect(ic), x = i ? 1040 - 44 - w : 44.f; for (int k = 0; k < 2; k++) { UiMask m((int)std::ceil(1040 * c.kx) + 2, (int)std::ceil(208 * c.ky) + 2); pad_pic(m, ic, x, 73, w, h, c.kx, c.ky, !k); c.mask(m, 0, 0, k ? 0xf8f5e9 : 0x0a0c0e); } } }; }), r.x, r.y, kx, ky, a);
+}
+static void sb_front(float a, float ms, int page, float kx, float ky) { s_dyn_open = false; g_front_page = page; g_front_at = s_film_at;
+    auto i = s_front.find(page); if (i == s_front.end()) return; const SbPageText& P = sb_front_text(page); const double t = s_sb_clock; if (s_fm.page != page) { s_fm.page = page; s_fm.since = t; s_fr.row = -1; } { extern std::atomic<int> g_extra_row; if (page == 13 && s_fr.row >= 0) { extern std::atomic<int> g_opt_row; s_fr.row = std::min<int>(g_opt_row, OPT_ROWS - 1); s_fr.dim = 0; } if (page == 15 && s_fr.row >= 0 && g_extra_row > 0) s_fr.row = g_extra_row; if (page == 0 && s_fr.row >= 0) { if (g_exit_row) s_fr.row = (int)P.row.size() - 1; else if (const int aim = g_front_aim; aim >= 0) s_fr.row = aim; } }      // (EA Sports Extras: the lines after the first one are the runtime's own)
     const bool in1 = !g_bc_wait && s_fm.in == s_first_in; const float x = in1 ? -874 * (1 - out3((float)((t - s_fm.in) / 560))) : 0, b = 1, n = (float)P.row.size(), H = P.pitch / 2; extern int modiso_division(); const int d = modiso_division(); (void)d; const std::string head = P.head; const float up = page ? 0.f : 28.f;
     { static const bool lg = std::getenv("MVP_BCLOG") != nullptr; static int was = -1; const int now = page * 100 + s_fr.row; if (lg && now != was) { was = now; fprintf(stderr, "[front] %d row %d\n", page, s_fr.row); } }
     if (page) { piece(sb_short(kx, ky), 174 + x, 211 - 130 * (1 - b), kx, ky, a); piece(picture(127, "h" + head, 2, 374, 448, 1200, 172, kx, ky, [&] { return [=](BcCanvas& c) { fitted(c, SB_COLL, 420, 571, 1110, head); }; }), 187 + x, 224 - 130 * (1 - b), kx, ky, a); }
-    SbBox r = {196 + x, P.y0 / 2 - 2 - up, 582, n * H + 4}; const float q = in1 ? back3((float)((t - s_fm.in - 90) / 460)) : 1; r.y += 460 * (1 - q); sb_board(SB_PAPER, r, a, kx, ky); sb_lines(P, page, r, a, ms, true, 128, kx, ky); if (!page) sb_exit_box(a, kx, ky);
+    SbBox r = {196 + x, P.y0 / 2 - 2 - up, 582, n * H + 4}; const float q = in1 ? back3((float)((t - s_fm.in - 90) / 460)) : 1; r.y += 460 * (1 - q); sb_board(SB_PAPER, r, a, kx, ky); sb_lines(P, page, r, a, ms, true, 128, kx, ky); if (page == 13) s_fm.row = std::max<int>(0, g_front_row);      /* (the pages behind it are named after the game's own line) */ if (!page) sb_div_sign(a * (in1 ? std::min(1.f, std::max(0.f, (float)((t - s_fm.in - 300) / 300))) : 1), kx, ky), sb_exit_box(a, kx, ky);
 }
 // ---- a dynasty's menus: the lines on the left, the next game and how the school stands on the right
 static SbSeason s_dyn; static std::mutex s_dyn_mx; void sb_season(const SbSeason& n) { std::lock_guard<std::mutex> l(s_dyn_mx); s_dyn = n; } static SbSeason sb_dyn() { std::lock_guard<std::mutex> l(s_dyn_mx); return s_dyn; }
@@ -239,11 +254,13 @@ static bool sb_cover(SbBox b, float a, float kx, float ky) {
     sbq(sb_shadow(kx, ky), x - 26, y - 14, R + 52, R + 48, 0, 0, 1, 1, a * .9f); sb_flat(0xf1ebd9, {x - f, y - f, R + 2 * f, R + 2 * f}, a); BcQuad q{c->id, c->w, c->h, x, y, R, R, 0, 0, 1, 1, a * (.35f + .65f * in)}; s_q.push_back(q); return true;
 }
 static void sb_spinner(SbBox b, float a, float kx, float ky, double clock = 0) {      // a ring of chalk that turns
-    const float T = (float)(std::fmod(clock ? clock : s_sb_clock, 3600000) / 1000), cx = b.x + b.w / 2, cy = b.y + b.h / 2, r = b.w * .42f; const BcTex& D = sb_dust(kx, ky); if (!D.id) return;
+    const float T = (float)(std::fmod(clock ? clock : s_sb_clock, 3600000) / 1000), cx = b.x + b.w / 2, cy = b.y + b.h / 2, r = b.w * .42f; const BcTex& D = sb_dust(kx, ky); if (!D.id) return; { extern std::atomic<int> g_title_ring; g_title_ring = (int)(T * 1000) | 1; }
     for (int i = 0; i < 36; i++) { const float u = i / 36.f, g = u * 5.6f + T * 3.6f, z = r * (.07f + .15f * u); sbq(D, cx + std::cos(g) * r - z, cy + std::sin(g) * r - z, 2 * z, 2 * z, 0, 0, 1, 1, a * (.06f + .94f * u * u)); }
 }
 // the title picture and everything the game shows before it: one picture from the first moment on, so that nothing jumps. While something loads the ring turns at the lower right
 static std::atomic<int> s_title_n{0}; bool sb_title_there() { extern u64 g_gs_frame; return s_title_n > 2 || s_fm.seen > 0 || (s_names.empty() && g_gs_frame > 600); }      // the title is drawn, with its picture; or there are no such menus
+std::atomic<float> g_title_wait{0}; std::atomic<u64> g_title_wait_at{~0ull >> 1}; std::atomic<bool> g_press_start{false};      // how strong the ring is, in which picture of the game; "Press Start" is there
+bool sb_title_covers() { return s_title_n > 2; }
 static double s_card_seen = -1e9; static void sb_stage_title(float a, float kx, float ky) {
     if (sb_art(kx, ky).id && s_title_n < 1000) s_title_n++; const double t = s_sb_clock; if (t - s_fm.seen < 250) return;      // (the main menu is there already)
     const float T = (float)(t / 1000); static SbSince in; const float ms = in.ms(1, false);
@@ -253,10 +270,11 @@ static double s_card_seen = -1e9; static void sb_stage_title(float a, float kx, 
     piece(sb_tpic(2, "tlogo", 1470, 406, kx, ky), 198, 346 + 2.5f * std::sin(T * .8f), kx, ky, a);
     static const BcFont C = {"barlow-600", 47, 1, 22, 0xd9d3c5}; piece(picture(147, "copyright", 2, 1120, 2010, 1600, 90, kx, ky, [] { return [](BcCanvas& c) { c.centre(C, 1920, 2072, "MVP 07 NCAA Baseball   \xa9 2007 Electronic Arts Inc."); }; }), 560, 1005, kx, ky, a);
     extern bool modiso_active(); { const bool mod = modiso_active(); piece(picture(130, mod ? "makers" : "maker", 2, 720, 1950, 2400, 66, kx, ky, [=] { return [=](BcCanvas& c) { static const BcFont M = {"barlow-700", 47, 1, 22, 0xf6d575}; c.centre(M, 1920, 1998, mod ? "2027 Mod provided by @ElChibo  |  MVP 27 College Baseball created by @ElRipalda" : "MVP 27 College Baseball created by @ElRipalda"); }; }), 360, 975, kx, ky, a); }
-    static float w = 0; const bool wait = t - s_card_seen > 300; w = std::min(1.f, std::max(0.f, w + (wait ? 1 : -1) * s_sb_dt / 220)); if (w > 0) sb_spinner({1726, 876, 120, 120}, a * w, kx, ky);
+    static float w = 0; const bool wait = t - s_card_seen > 300; w = std::min(1.f, std::max(0.f, w + (wait ? 1 : -1) * s_sb_dt / 220)); if (!g_bc_wait) { extern std::atomic<float> g_title_wait; extern std::atomic<u64> g_title_wait_at; extern u64 g_gs_frame; g_title_wait = a * w; g_title_wait_at = g_gs_frame; } else if (w > 0) sb_spinner({1726, 876, 120, 120}, a * w, kx, ky);      // (the window draws it: the game makes no picture while it reads, and the ring stood still)
 }
 static const SbBox SB_CARD = {286, 612, 560, 66};      // its middle is that of the logo
 static void sb_start_card(float a, float kx, float ky) {                  // PRESS START, with the button's own shape
+    g_press_start = true; { extern void title_log(const char*, ...); static bool told = false; if (!told) told = true, title_log("Press Start comes in"); }
     const double t = s_sb_clock; static SbSince in; const float ms = in.ms(1, false), e = g_bc_wait ? 1 : back3(ms / 460), p = (float)((t - s_press) / 420), k = p >= 0 && p < 1 ? (1 - p) * (1 - p) : 0; s_card_seen = t; if (p > .8f && p < 12) return;      /* (pressed: a message may take its place now) */ SbBox b = SB_CARD; b.y += 90 * (1 - e); a = std::min(1.f, a * 1.5f) * std::min(1.f, ms / 140 + (g_bc_wait ? 1 : 0)); const float d = k > 0 ? 5 * std::sin(std::min(1.f, p * 2) * 3.14159f) : 0; b.x += d; b.w -= 2 * d; b.y += d * .4f; b.h -= d * .8f;
     if (k > 0) { SbBar q; q.x = b.x; q.w = b.w; q.y0 = b.y; q.y1 = b.y + b.h; sb_puff(q, a, kx, ky); } sb_board(SB_PAPER, b, a, kx, ky);
     const float g = .5f + .5f * std::sin((float)(t / 1000) * 3.6f); static const BcFont F = {"college", 84, 1.05f, 0, 0x161612}; const char* const words = pad_pics() == PIC_KEYS ? "PRESS ENTER" : "PRESS START"; const float w = ink_of(F, words) / 2;
@@ -367,13 +385,16 @@ const std::vector<SbInk>& sb_inks() { return s_sb_ink; }
 #include "sb_credits.inc"
 #include "sb_field.inc"
 #include "sb_lists.inc"
+static bool ql_card(int mat, SbBox b, float a, uint64_t frame, float kx, float ky);
 // a mark: what it stands for is drawn there now. ms: since the page has opened, less than nothing: it isn't to be seen yet
 const std::vector<BcQuad>& sb_mark(int mat, float x, float y, float w, float h, float a, uint64_t frame, float ms, uint64_t page, float kx, float ky) {
+    if (mat == 119 && g_quick_menu && x < 700 && x + w > 94 && y < 115) s_quick_card = g_bc.clock;
     s_q.clear(); s_sb_ink.clear(); s_late = false; if (s_face.empty()) return s_q; { extern std::atomic<bool> g_pause_page; if (g_pause_page && y > 985) return s_q; }
     if (frame != s_sb_frame) { s_film_at = frame; if (frame - s_sb_frame > 3 && sb_now() - s_sb_clock > 700) { s_pan.clear(); s_seen_bar.clear(); s_seen_on.clear(); for (auto& b : s_sbar) b.there = false; } s_sb_frame = frame; s_pan0.swap(s_pan); s_pan.clear(); s_sb_stage = 0; sb_time(); sb_swing(); sb_bars_step(); s_press = s_sb_press; s_fr.dim = s_fr.dim_now; s_fr.here = s_fr.here_now; s_fr.dim_now = s_fr.here_now = 0; }
     { static const bool log = std::getenv("MVP_SBLOG") != nullptr; if (log && frame % 30 == 0) fprintf(stderr, "[sb] %llu mark %d at %.0f %.0f %.0f %.0f a %.2f ms %.0f\n", (unsigned long long)frame, mat, x, y, w, h, a, ms); }
     if (s_gate_out && mat < 110 && s_gate.n > 45) s_gate.open = true;        // the menus are back after a game
     s_sb_wait = ms < 0; s_sb_ms = std::max(0.f, ms); const SbBox b = {x, y, w, h};
+    if (ql_card(mat, b, a, frame, kx, ky)) return s_q;                   // (a player next to a quick menu, in the look of the broadcast)
     if (mat == SB_TITLE) { s_sb_stage = mat; sb_page(page); sb_stage_title(a, kx, ky); return s_q; }
     if (mat == 183) { sb_start_card(a, kx, ky); return s_q; }
     if (mat == SB_FIELD || mat == SB_FRONT) { s_sb_stage = mat; sb_page(page); if (mat == SB_FIELD) { s_board_t.ms(1, false); sb_stage_field(a, s_sb_ms, kx, ky); if (s_espn) sb_flat(0x07080a, {0, 0, 1920, 1003}, a * .62f); sb_title_board(a, sb_board_ms(), kx, ky); sb_ink({232, 54, 1564, 114}, SB_PINE); if (g_page_name == "fes_teamselect.fel") { sb_ink({960, 258, 146, 250}, SB_PINE); sb_ink({960, 718, 146, 246}, SB_PINE); } if (g_page_name == "fes_credits.fel") { sb_name(421, a, 1e6f, kx, ky); sb_credits(a, kx, ky); } } else sb_stage_front(a, s_sb_ms, kx, ky); return s_q; }
@@ -384,7 +405,7 @@ const std::vector<BcQuad>& sb_mark(int mat, float x, float y, float w, float h, 
     }
     if (mat >= 130 && mat < 134) {
         const int v = std::min(63, std::max(0, (int)std::lround((w / 3 - 16) / 8))); if (mat == 130) { s_fr.row = v; g_front_row = v; s_fr.lit_at = s_sb_clock; static const bool say = std::getenv("MVP_CELLS"); if (say) { static int was = -1; if (was != v) std::fprintf(stderr, "[row] %d\n", v); was = v; } } if (mat == 132) s_fr.dim_now |= 1u << (v & 31); if (mat != 133) { s_fr.here_now |= 1u << (v & 31); return s_q; }
-        if (!s_front.count(v)) return s_q; const float T = s_menu_t.ms(v, s_sb_wait); const SbPageText& P = s_front[v]; if (v < 20) { sb_front(a, T, v, kx, ky); sb_pan_new(mat, {196, P.y0 / 2 - 2 - (v ? 0.f : 28.f), 582, P.row.size() * P.pitch / 2 + 4}); } else sb_hub(a, T, v, kx, ky); return s_q;
+        if (!s_front.count(v)) return s_q; const float T = s_menu_t.ms(v, s_sb_wait); const SbPageText& P = sb_front_text(v); if (v < 20) { sb_front(a, T, v, kx, ky); sb_pan_new(mat, {196, P.y0 / 2 - 2 - (v ? 0.f : 28.f), 582, P.row.size() * P.pitch / 2 + 4}); } else sb_hub(a, T, v, kx, ky); return s_q;
     }
     if (mat == 191) { const int id = (int)std::lround((w / 3 - 16) / 8) + 70 * (int)std::lround((h / 2.25f - 12) / 8); const SbMove m = sb_move(x + 2, y + 2); sb_word(id, x + m.dx, y + m.dy, a * m.a, kx, ky); return s_q; }
     if (mat == 192 || mat == 193) { a = std::min(1.f, a * 1.7f); const SbMove m = sb_move(x + w / 2, y + h / 2); sb_school(mat == 193, {x + m.dx, y + m.dy, w, h}, a * m.a, kx, ky); sb_ink(b, SB_PINE); for (int i = 0; i < 12; i++) if (s_sbar[i].there && in_box(b, s_sbar[i].x + s_sbar[i].w / 2, (s_sbar[i].ty0 + s_sbar[i].ty1) / 2)) sb_bar_now(i, nullptr, a * m.a, kx, ky); return s_q; }      // (what is chosen on it lies on top)
@@ -401,6 +422,7 @@ const std::vector<BcQuad>& sb_mark(int mat, float x, float y, float w, float h, 
     if (mat == 195) mat = SB_PAPER;      // (this one lies on top of whatever is there)
     if (mat == 196 || mat == 197) { const SbMove m = sb_move(x + w / 2, y + h / 2); sb_paint(mat == 196 ? 0x9a1b33 : 0x22548f, {x + m.dx, y + m.dy, w, h}, a * m.a, kx, ky); sb_ink(b, SB_PINE); return s_q; }      // a day with a game: at home, away
     if (mat == SB_PAPER || mat == SB_PINE || mat == SB_NOTE) { SbPan& p = sb_pan_new(mat, b); sb_pan_in(p); a = std::min(1.f, a * 1.7f); if (s_sb_stage == SB_TITLE && h < 110 && mat != SB_PINE) { x += w / 2 - SB_CARD.w / 2; w = SB_CARD.w; y += h / 2 - SB_CARD.h / 2; h = SB_CARD.h; }      // (as large as PRESS START)
+        if (mat == SB_NOTE) g_sb_note_at = frame;
         if (mat == SB_NOTE && s_sb_stage != SB_TITLE && h > 120) {      // a question or a message: with a board across its top that says what it is about, like the launcher's
             const float H = 58, X = x + p.dx, Y = y + p.dy - H; const std::string T = bc_note_title(); sb_board(mat, {X, Y, w, h + H}, a * p.a, kx, ky); sb_board(SB_STRIP, {X, Y, w, H}, a * p.a, kx, ky); static const BcFont F = {"college", 74, 1.05f, 3, 0xf1eee4};
             piece(picture(165, "note" + T, 2, 0, 0, 2 * w, 2 * H, kx, ky, [=] { return [=](BcCanvas& c) { fitted(c, F, 44, H + 26, 2 * w - 88, T); }; }), X, Y, kx, ky, a * p.a); sb_ink(b, SB_PAPER); sb_bars_in(p, kx, ky); return s_q;

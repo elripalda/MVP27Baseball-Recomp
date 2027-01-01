@@ -5,6 +5,7 @@
 #endif
 #include "ee_ops.h"
 #include "ee_runtime.h"
+#include "fiber.h"
 #include <algorithm>
 #include <chrono>
 #include <csignal>
@@ -17,7 +18,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#if !defined(MVP_FIBER)
 #include <ucontext.h>
+#endif
 #include <csignal>
 #endif
 
@@ -55,6 +58,9 @@ struct Thread {
     bool started = false;
 #ifdef _WIN32
     void* fiber = nullptr;
+#elif defined(MVP_FIBER)
+    void* sp = nullptr;
+    void* host_stack = nullptr;
 #else
     ucontext_t uc;
     void* host_stack = nullptr;
@@ -69,6 +75,8 @@ static int s_cur = 1;
 static const size_t HOST_STACK = 16 * 1024 * 1024;   // recompiled code recurses deeply
 #ifdef _WIN32
 static void* s_main_fiber;
+#elif defined(MVP_FIBER)
+static void* s_sched_sp;
 #else
 static ucontext_t s_sched_uc;
 #endif
@@ -132,7 +140,12 @@ u64 kernel_vblank_late_ns() { return s_vblank_late_ns; }
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <timeapi.h>
+// Wine and Proton (Steam Deck): every wait for a timer goes through Wine's server. Their NtDelayExecution is a sleep of the system itself. Not measured on a Steam Deck yet
+typedef LONG(WINAPI* NtDelay)(BOOLEAN, const LARGE_INTEGER*);
+const char* host_wine() { static const char* const v = [] { const HMODULE m = GetModuleHandleW(L"ntdll.dll"); const auto f = m ? (const char*(*)())(void*)GetProcAddress(m, "wine_get_version") : nullptr; return f ? f() : nullptr; }(); return v; }
 void host_sleep_ns(u64 ns) {
+    static const bool plain = std::getenv("MVP_NT_DELAY") != nullptr; static const NtDelay delay = host_wine() || plain ? (NtDelay)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtDelayExecution") : nullptr;        // (MVP_NT_DELAY=1: also on Windows, to test that way)
+    if (delay) { if (ns > 60000) { LARGE_INTEGER due; due.QuadPart = -(LONGLONG)(ns / 100); delay(FALSE, &due); } else SwitchToThread(); return; }
     static HANDLE timer = [] {
         timeBeginPeriod(1);
         HANDLE t = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* HIGH_RESOLUTION, Windows 10 1803 */, TIMER_ALL_ACCESS);
@@ -163,6 +176,7 @@ void host_paint_thread() { host_thread_cores(false); SetThreadPriority(GetCurren
 int host_core() { const Cores& c = cores(); if (c.slow.empty()) return -1; const DWORD i = GetCurrentProcessorNumber(); return i < c.kind.size() ? c.kind[i] : -1; }
 // Windows 11 may move a program to the slow cores and stretch its timers (when it isn't the window in front, or to save power). A frame is a matter of milliseconds here.
 void host_full_speed() {
+    if (host_wine()) { const char* d = std::getenv("SteamDeck"); rlog("timer", "Wine %s%s", host_wine(), d && *d == '1' ? ", Steam Deck" : ""); }
     struct { ULONG version, control, state; } p = {1, 1 | 4, 0};           // EXECUTION_SPEED and IGNORE_TIMER_RESOLUTION: neither
     using Fn = BOOL(WINAPI*)(HANDLE, int, void*, DWORD); const Fn set = (Fn)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetProcessInformation");
     const bool ok = set && set(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, &p, sizeof p); SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
@@ -347,6 +361,8 @@ static void switch_to(int next) {
     s_th[next].status = TS_RUN;
 #ifdef _WIN32
     SwitchToFiber(s_th[next].fiber);
+#elif defined(MVP_FIBER)
+    mvp_fiber_swap(&s_th[prev].sp, s_th[next].sp);
 #else
     swapcontext(&s_th[prev].uc, &s_th[next].uc);
 #endif
@@ -425,6 +441,10 @@ static void thread_setup_host(int id) {
     if (t.fiber) DeleteFiber(t.fiber);                    // a thread that is started again
     t.fiber = CreateFiberEx(256 * 1024, HOST_STACK, 0, thread_trampoline, nullptr);       // (address space for the whole stack, memory as it is used)
     if (!t.fiber) rfatal("no memory for a thread's stack");
+#elif defined(MVP_FIBER)
+    if (!t.host_stack) t.host_stack = std::malloc(HOST_STACK);
+    if (!t.host_stack) rfatal("no memory for a thread's stack");
+    t.sp = mvp_fiber_make(t.host_stack, HOST_STACK, [] { thread_trampoline(); std::abort(); });
 #else
     if (!t.host_stack) t.host_stack = std::malloc(HOST_STACK);
     getcontext(&t.uc);
@@ -713,6 +733,8 @@ void kernel_run_main(u32 entry) {
 #ifdef _WIN32
     s_main_fiber = ConvertThreadToFiber(nullptr);
     SwitchToFiber(t.fiber);
+#elif defined(MVP_FIBER)
+    mvp_fiber_swap(&s_sched_sp, t.sp);
 #else
     swapcontext(&s_sched_uc, &t.uc);
 #endif

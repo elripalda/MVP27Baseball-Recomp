@@ -15,6 +15,11 @@ int host_memory_mb() {
 #include <unistd.h>
 int host_ram_mb() { if (const char* e = std::getenv("MVP_RAM")) return std::atoi(e); return (int)((long long)sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE) >> 20); }      // (MVP_RAM=8000: tests)
 int host_memory_mb() { long all = 0, here = 0; if (FILE* f = std::fopen("/proc/self/statm", "r")) { if (std::fscanf(f, "%ld %ld", &all, &here) != 2) here = 0; std::fclose(f); } return (int)(here / 256); }
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+int host_ram_mb() { if (const char* e = std::getenv("MVP_RAM")) return std::atoi(e); long long n = 0; size_t z = sizeof n; return sysctlbyname("hw.memsize", &n, &z, nullptr, 0) ? 0 : (int)(n >> 20); }
+int host_memory_mb() { task_vm_info_data_t i{}; mach_msg_type_number_t n = TASK_VM_INFO_COUNT; return task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&i, &n) ? 0 : (int)(i.phys_footprint >> 20); }      // (what the activity monitor calls memory)
 #else
 int host_ram_mb() { return 0; }
 int host_memory_mb() { return 0; }
@@ -42,4 +47,14 @@ std::string host_heap() {
 #else
 std::string host_heap() { return ""; }
 #endif
+#endif
+
+#if defined(__APPLE__)
+// A thread of one's own gets a stack of half a megabyte on a Mac, a sixteenth of what it has elsewhere: every thread of this program goes through here
+#include <dlfcn.h>
+#include <pthread.h>
+extern "C" int pthread_create(pthread_t* t, const pthread_attr_t* a, void* (*f)(void*), void* arg) {
+    using Make = int (*)(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*); static const Make make = (Make)dlsym(RTLD_NEXT, "pthread_create"); if (a) return make(t, a, f, arg);
+    pthread_attr_t own; pthread_attr_init(&own); pthread_attr_setstacksize(&own, 8 << 20); const int r = make(t, &own, f, arg); pthread_attr_destroy(&own); return r;
+}
 #endif

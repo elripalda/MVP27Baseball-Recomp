@@ -378,6 +378,19 @@ static void process_block(const u8* blk, u32 tick) {
     output(out, TICK_SAMPLES);
 }
 
+// How many ticks (10.7 ms each) wait in the device. It was four, which is enough while every picture is done in time; where one took longer the sound had a hole each time. Six bridge one picture that is missed. So every hole makes it two more, up to 14 (150 ms), and calm
+// makes it less again: in the menus and while a ballpark loads one every 4 seconds; in a game, where the holes come back as soon as it is less, each time it waits three times as long before it tries.
+// Waits much longer than that (something big is read) are no reason: no buffer would bridge them. MVP_SND_AHEAD=n: always n, for tests
+static const int AHEAD_LEAST = 6; static int s_ahead_ticks = AHEAD_LEAST; static u32 s_gaps = 0; static u64 s_less = 0, s_quiet = 0, s_calm = 4000000000ull; extern std::atomic<float> g_day_run;
+static void gap_seen(u64 away_ns, u64 now) {
+    static u64 at = 0; if (now - at < 200000000ull) return; at = s_quiet = now; s_gaps++; if (away_ns > 220000000ull) return;
+    if (g_day_run >= 0 && s_less && now - s_less < 40000000000ull) s_calm = std::min<u64>(s_calm * 3, 120000000000ull); s_less = 0; s_ahead_ticks = std::min(14, s_ahead_ticks + 2);
+}
+static int ahead_ticks(u64 now) {
+    static const char* const f = std::getenv("MVP_SND_AHEAD"); if (f) return std::atoi(f);
+    if (s_ahead_ticks > AHEAD_LEAST && now - s_quiet > (g_day_run >= 0 ? s_calm : 4000000000ull)) { s_quiet = s_less = now; s_ahead_ticks--; } return s_ahead_ticks;
+}
+
 // Called from the kernel event loop. Sends driver ticks at the audio rate and consumes finished blocks.
 bool snd_poll() {
     if (!s_started) return false;
@@ -391,7 +404,7 @@ bool snd_poll() {
         else { s_waiting = false; s_dropped++; }
     }
     // is another tick due? (asking SDL takes its audio lock: at most every 0.5 ms, a tick is 10.7 ms)
-    static u64 s_last_q = 0;
+    static u64 s_last_q = 0, s_good = 0;
     if (s_dev_ok && !g_fast_forward && kernel_turbo() == 1) {
         if (now - s_last_q < 500000) return any;
         s_last_q = now;
@@ -399,10 +412,10 @@ bool snd_poll() {
     int q = queued_bytes();
     bool due;
     if (q >= 0 && !g_fast_forward && kernel_turbo() == 1) {
-        const int target = TICK_SAMPLES * 4 * 4;                    // keep ~4 ticks (43 ms) queued
-        due = q < target;
+        due = q < TICK_SAMPLES * 4 * ahead_ticks(now); const u64 away = now - s_good; if (q) s_good = now;
         if (q == 0 && s_blocks > 8) {
             // underrun (e.g. after a loading stall): refill with a little silence to avoid rapid crackle
+            gap_seen(away, now); { extern void title_log(const char*, ...); title_log("the sound ran dry, %.0f ms after it was last seen to have some", away / 1e6); }
 #ifdef MVP_SDL
             static s16 z[TICK_SAMPLES * 2]; SDL_QueueAudio(s_dev, z, sizeof z);
 #endif
@@ -423,13 +436,25 @@ bool snd_poll() {
     s_tick++; s_waiting = true; s_sent_ns = now;
     return true;
 }
+// While our menu stands over the game (frontend.cpp, run_menu) the game gets no time and sends no blocks: what was waiting in the device ran out and it was quiet. The song of the menus is ours (player.cpp) and
+// needs nothing of the game, so it goes on from here, with the volume that is set at that moment. On the game's own thread, like process_block; everything else of the game's sound stands still, as it did
+void snd_menu_poll() {
+    if (!s_started || g_fast_forward || kernel_turbo() != 1) return; static u64 next = 0; const u64 now = host_time_ns(); if (now - next > 200000000ull && now > next) next = now;
+    extern void player_mix(float* lr, int n); static float mix[TICK_SAMPLES * 2]; static s16 out[TICK_SAMPLES * 2]; const int ahead = std::max(10, s_ahead_ticks);      // (at least 107 ms: the menu draws a picture between two looks)
+    for (int k = 0; k < ahead; k++) {
+        if (const int q = queued_bytes(); q >= 0) { if (q >= TICK_SAMPLES * 4 * ahead) return; } else { if (now < next) return; next += TICK_NS; }      // (without a device, by the clock: tests)
+        std::memset(mix, 0, sizeof mix); player_mix(mix, TICK_SAMPLES); for (int i = 0; i < TICK_SAMPLES * 2; i++) out[i] = (s16)std::clamp((int)std::lrint(mix[i]), -32768, 32767); output(out, TICK_SAMPLES);
+    }
+}
 void snd_vsync(u64) {
+    { static const char* const h = std::getenv("MVP_HITCH"); static int ms = 0, every = 0, n = 0; if (h) { if (!every && std::sscanf(h, "%d/%d", &ms, &every) != 2) every = 1; if (++n % every == 0) { const u64 t = host_time_ns() + (u64)ms * 1000000; while (host_time_ns() < t) {} } } }      // tests: a picture that takes long, every so often
     static u64 last = 0; u64 t = host_time_ns();
     if (t - last > 5000000000ull) {
-        if (last) rlog("audio", "ticks %u blocks %u dropped %u queued %d", s_tick, s_blocks, s_dropped, queued_bytes());
+        if (last) rlog("audio", "ticks %u blocks %u dropped %u queued %d, holes %u, %d ms ahead", s_tick, s_blocks, s_dropped, queued_bytes(), s_gaps, s_ahead_ticks * 1000 * TICK_SAMPLES / OUT_RATE);
         last = t;
     }
 }
+u32 snd_holes() { return s_gaps; } int snd_ahead_ms() { return ahead_ticks(host_time_ns()) * 1000 * TICK_SAMPLES / OUT_RATE; }      // (for the log)
 const char* snd_status() {
     static char b[96];
     if (s_dev_ok) snprintf(b, sizeof b, "48 kHz stereo, %d ms buffered", std::max(0, queued_bytes()) * 1000 / (OUT_RATE * 4));

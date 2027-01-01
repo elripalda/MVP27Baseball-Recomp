@@ -3,6 +3,7 @@
 // player's imported songs (music/*.asf, the same format) through SDL's audio queue, shuffled, one after another.
 // Nothing is copied or shipped; a song is decoded while it plays.
 #include "menu_music.h"
+#include "school_names.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,7 +20,7 @@ static const char* const kSongs[][2] = {{"AIRFORCE", "Air Force"}, {"ARIZONA", "
     {"UNLV", "UNLV"}, {"USF", "South Florida"}, {"UTAH", "Utah"}, {"VAND", "Vanderbilt"}, {"VILLA", "Villanova"}, {"VIRGCAV", "Virginia"}};
 std::vector<std::string> menu_music_files() { std::vector<std::string> v; for (auto& t : kSongs) v.push_back(std::string("DATA/AUDIO/MUSIC/") + t[0] + ".ASF"); return v; }
 
-std::string school_song(const char* file) { std::string f = file; const size_t d = f.find('.'); if (d != std::string::npos) f.resize(d); for (auto& t : kSongs) if (f == t[0]) return t[1]; return f; }      // the school of a file in DATA/AUDIO/MUSIC
+std::string school_song(const char* file) { std::string f = file; const size_t d = f.find('.'); if (d != std::string::npos) f.resize(d); for (auto& t : kSongs) if (f == t[0]) return school_now(t[1]); return f; }      // the school of a file in DATA/AUDIO/MUSIC
 #ifdef MVP_SDL
 #include <SDL.h>
 #include "game_art.h"

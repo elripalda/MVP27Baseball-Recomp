@@ -7,8 +7,8 @@ layout(location = 4) noperspective out float v_fog; layout(location = 5) nopersp
 layout(location = 6) flat out vec4 v_clamp;
 void main() {
     uint per = uint(bits(pc.f0, 28, 2));
-    uint i = uint(gl_VertexIndex) * 17u;
-    uint last = (pc.first + ((uint(gl_VertexIndex) - pc.first) / per) * per + (per - 1u)) * 17u;
+    uint i = uint(gl_VertexIndex) * 21u;
+    uint last = (pc.first + ((uint(gl_VertexIndex) - pc.first) / per) * per + (per - 1u)) * 21u;
     gl_Position = vec4(vb[i], vb[i + 1], 0.0, 1.0);   // Vulkan: NDC y -1 = row 0 = GS y 0
     gl_PointSize = 1.0;
     v_z = vb[i + 2];

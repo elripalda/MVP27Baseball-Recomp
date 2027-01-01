@@ -45,8 +45,7 @@ static void game_clock(int hz) {
 }
 void sim_timing_frame(u64 now) {
     static const bool turbo = std::getenv("MVP_TURBO") != nullptr;   // test runs: keep the classic fixed step
-    static const int levels[] = {60, 72, 75, 90, 100, 120, 144, 165, 180, 200, 240, 288, 360, 500};
-    static u64 w_t = 0, w_ticks = 0, w_frames = 0, frames = 0, hold_until = 0;
+    static u64 w_t = 0, w_ticks = 0, w_frames = 0, frames = 0, hold_until = 0, tried = 0, hold = 8000000000ull;
     int& cur = s_cur_hz;
     extern bool g_fast_forward;
     extern void kernel_set_refresh(int hz); extern std::atomic<bool> g_skipping;
@@ -72,11 +71,12 @@ void sim_timing_frame(u64 now) {
         bool ticking = g_sim_ticks != w_ticks;                     // menus don't tick: judge by frame rate there
         int next = cur;
         if ((ticking && speed < 0.93) || (!ticking && fps < cur * 0.85)) {
-            next = 60;
-            for (int l : levels) if (l < cur && l <= fps * 1.05) next = l;
-            hold_until = now + 8000000000ull;                      // don't retry higher rates for a while
+            next = 60;                                             // (the chosen rate, half of it, a third: what a screen of that rate shows evenly. It was every rate in between, and a PC that could not keep 120 went up and down between 60 and 90 for the whole game)
+            for (int k = 2; limit / k >= 60; k++) if (limit / k < cur && limit / k <= fps * 1.05) { next = limit / k; break; }
+            if (ticking && now - tried < 20000000000ull) hold = std::min<u64>(hold * 3, 300000000000ull); else if (now - tried > 120000000000ull) hold = 8000000000ull;
+            hold_until = now + hold;                               // don't retry higher rates for a while: each time it fails again at once, three times as long
         } else if (now > hold_until && fps > cur * 0.95 && (!ticking || speed > 0.98)) {
-            for (int l : levels) if (l > cur && l <= limit) { next = l; break; }
+            next = limit; for (int k = 2; limit / k >= 60; k++) if (limit / k > cur) next = limit / k; tried = now;
         }
         if (next != cur) { cur = next; kernel_set_refresh(cur); set_dt(60.0 / cur); }
         w_t = now; w_ticks = g_sim_ticks; w_frames = frames;
@@ -101,7 +101,7 @@ static std::vector<Field> fields() {
         {"scale_filter", &s.scale_filter, nullptr, 0, 3},
         {"integer_scale", nullptr, &s.integer_scale, 0, 1}, {"vsync", nullptr, &s.vsync, 0, 1},
         {"renderer", &s.renderer, nullptr, 0, 1}, {"gpu_api", &s.gpu_api, nullptr, 0, 3}, {"tex_filter", &s.tex_filter, nullptr, 0, 1}, {"aniso", &s.aniso, nullptr, 0, 16},
-        {"version", &s.version, nullptr, 0, 99}, {"graphics_picked", nullptr, &s.gfx_picked}, {"auto_quality", nullptr, &s.auto_quality}, {"auto_step", &s.auto_step, nullptr, 0, 3}, {"texture_quality", &s.tex_quality, nullptr, 0, 3}, {"shadow_quality", &s.shadow_quality, nullptr, 0, 3}, {"shade_quality", &s.shade_quality, nullptr, 0, 3}, {"field_detail", &s.field_detail, nullptr, 0, 2}, {"crowd", &s.crowd, nullptr, 0, 1}, {"aa", &s.aa, nullptr, 0, 5}, {"sharpen", &s.sharpen, nullptr, 0, 100}, {"gs_threads", &s.gs_threads, nullptr, -1, 16},
+        {"version", &s.version, nullptr, 0, 99}, {"graphics_picked", nullptr, &s.gfx_picked}, {"auto_quality", nullptr, &s.auto_quality}, {"auto_step", &s.auto_step, nullptr, 0, 20}, {"texture_quality", &s.tex_quality, nullptr, 0, 3}, {"shadow_quality", &s.shadow_quality, nullptr, 0, 3}, {"shade_quality", &s.shade_quality, nullptr, 0, 3}, {"field_detail", &s.field_detail, nullptr, 0, 2}, {"crowd", &s.crowd, nullptr, 0, 1}, {"aa", &s.aa, nullptr, 0, 5}, {"sharpen", &s.sharpen, nullptr, 0, 100}, {"gs_threads", &s.gs_threads, nullptr, -1, 16},
         {"tex_enhance", &s.tex_enhance, nullptr, 0, 2}, {"tex_replace", nullptr, &s.tex_replace, 0, 1}, {"tex_dump", nullptr, &s.tex_dump, 0, 1},
         {"brightness", &s.brightness, nullptr, -50, 50}, {"contrast", &s.contrast, nullptr, 50, 150},
         {"saturation", &s.saturation, nullptr, 0, 200}, {"gamma", &s.gamma, nullptr, 50, 200}, {"crt", &s.crt, nullptr, 0, 2}, {"film_look", &s.film_look, nullptr, 0, 6}, {"film_amount", &s.film_amount, nullptr, 0, 100}, {"vignette", &s.vignette, nullptr, 0, 100}, {"grain", &s.grain, nullptr, 0, 100}, {"lamp_glow", &s.flares, nullptr, 0, 200}, {"time_passes", nullptr, &s.time_passes, 0, 1}, {"cloud_shadows", nullptr, &s.cloud_shadows, 0, 1},
@@ -111,7 +111,7 @@ static std::vector<Field> fields() {
         {"hit_style", &s.hit_style, nullptr, 0, 1}, {"pci_mode", &s.pci_mode, nullptr, 0, 1}, {"pci_sens", &s.pci_sens, nullptr, 0, 100}, {"pci_sens_x", &s.pci_sens_x, nullptr, 0, 100}, {"pci_sens_y", &s.pci_sens_y, nullptr, 0, 100}, {"pci_dead", &s.pci_dead, nullptr, 0, 40}, {"pci_curve", &s.pci_curve, nullptr, 0, 2}, {"pci_smooth", &s.pci_smooth, nullptr, 0, 100},
         {"pci_anchor", &s.pci_anchor, nullptr, 0, 8}, {"pci_anchor_reset", &s.pci_anchor_reset, nullptr, 0, 3}, {"pci_shape_center", &s.pci_shape_c, nullptr, 0, 9}, {"pci_shape_inner", &s.pci_shape_i, nullptr, 0, 12}, {"pci_shape_outer", &s.pci_shape_o, nullptr, 0, 12}, {"pci_center_size", &s.pci_center_size, nullptr, 50, 200}, {"pci_opacity", &s.pci_opacity, nullptr, 0, 100}, {"pci_line", &s.pci_line, nullptr, 50, 200}, {"pci_fade", &s.pci_fade, nullptr, 0, 100},
         {"pci_color_center", &s.pci_color_c, nullptr, 0, 8}, {"pci_color_inner", &s.pci_color_i, nullptr, 0, 8}, {"pci_color_outer", &s.pci_color_o, nullptr, 0, 8}, {"pci_red", &s.pci_red, nullptr, 0, 255}, {"pci_green", &s.pci_green, nullptr, 0, 255}, {"pci_blue", &s.pci_blue, nullptr, 0, 255},
-        {"pci_test", nullptr, &s.pci_test, 0, 1}, {"background_blur", &s.background_blur, nullptr, 0, 2}, {"rosters", &s.rosters, nullptr, 0, 2}, {"commentary", nullptr, &s.commentary, 0, 1}, {"launcher", nullptr, &s.launcher, 0, 1}, {"intro_movies", nullptr, &s.intro_movies, 0, 1}, {"ai", &s.ai, nullptr, 0, 1}, {"team", &s.team, nullptr, -1, 29}, {"menu_music", nullptr, &s.menu_music, 0, 1}, {"menu_size", &s.menu_size, nullptr, 70, 110}, {"menu_back", &s.menu_back, nullptr, 0, 1}, {"scorebug", &s.scorebug, nullptr, 0, 1}, {"swing_feedback", nullptr, &s.swing_feedback, 0, 1}, {"skip_pitch", &s.skip_pitch, nullptr, 0, 1}, {"pad_feel", &s.pad_feel, nullptr, 0, 2}, {"trigger_feel", nullptr, &s.trigger_feel, 0, 1}, {"light_bar", nullptr, &s.light_bar, 0, 1}, {"ticker", &s.ticker, nullptr, 0, 2}, {"camera_back", &s.camera_back, nullptr, 0, 2}, {"lighting", &s.light, nullptr, 0, 4}, {"round", nullptr, &s.round, 0, 1}, {"weather", &s.weather, nullptr, 0, 4}, {"hour", &s.hour, nullptr, 0, 3}, {"theme", nullptr, &s.theme, 0, 1}, {"theme_volume", &s.theme_volume, nullptr, 0, 100}, {"throwing", &s.throwing, nullptr, 0, 1}, {"button_icons", &s.button_icons, nullptr, 0, 3}, {"control_style", &s.control_style, nullptr, 0, 1}, {"lower_input_delay", nullptr, &s.lower_delay, 0, 1}, {"pitching_camera", &s.pitching_camera, nullptr, 0, 2}, {"batting_camera", &s.batting_camera, nullptr, 0, 2}, {"check_updates", nullptr, &s.check_updates, 0, 1}, {"fight_songs", nullptr, &s.fight_songs, 0, 1}, {"uniforms", &s.uniforms, nullptr, 0, 1}, {"stadiums", &s.stadiums, nullptr, 0, 1}, {"portraits", nullptr, &s.portraits, 0, 1}, {"head_shapes", nullptr, &s.head_shapes, 0, 1}, {"sim_league", &s.sim_league, nullptr, 0, 1},
+        {"pci_test", nullptr, &s.pci_test, 0, 1}, {"background_blur", &s.background_blur, nullptr, 0, 2}, {"rosters", &s.rosters, nullptr, 0, 2}, {"commentary", nullptr, &s.commentary, 0, 1}, {"launcher", nullptr, &s.launcher, 0, 1}, {"intro_movies", nullptr, &s.intro_movies, 0, 1}, {"ai", &s.ai, nullptr, 0, 1}, {"team", &s.team, nullptr, -1, 29}, {"quick_look", &s.quick_look, nullptr, 0, 1}, {"menu_music", nullptr, &s.menu_music, 0, 1}, {"menu_size", &s.menu_size, nullptr, 70, 110}, {"menu_back", &s.menu_back, nullptr, 0, 1}, {"scorebug", &s.scorebug, nullptr, 0, 1}, {"swing_feedback", nullptr, &s.swing_feedback, 0, 1}, {"skip_pitch", &s.skip_pitch, nullptr, 0, 1}, {"pad_feel", &s.pad_feel, nullptr, 0, 2}, {"trigger_feel", nullptr, &s.trigger_feel, 0, 1}, {"light_bar", nullptr, &s.light_bar, 0, 1}, {"ticker", &s.ticker, nullptr, 0, 2}, {"camera_back", &s.camera_back, nullptr, 0, 2}, {"lighting", &s.light, nullptr, 0, 4}, {"round", nullptr, &s.round, 0, 1}, {"weather", &s.weather, nullptr, 0, 4}, {"hour", &s.hour, nullptr, 0, 3}, {"theme", nullptr, &s.theme, 0, 1}, {"theme_volume", &s.theme_volume, nullptr, 0, 100}, {"throwing", &s.throwing, nullptr, 0, 1}, {"button_icons", &s.button_icons, nullptr, 0, 3}, {"control_style", &s.control_style, nullptr, 0, 1}, {"lower_input_delay", nullptr, &s.lower_delay, 0, 1}, {"pitching_camera", &s.pitching_camera, nullptr, 0, 2}, {"batting_camera", &s.batting_camera, nullptr, 0, 2}, {"check_updates", nullptr, &s.check_updates, 0, 1}, {"fight_songs", nullptr, &s.fight_songs, 0, 1}, {"uniforms", &s.uniforms, nullptr, 0, 1}, {"stadiums", &s.stadiums, nullptr, 0, 1}, {"portraits", nullptr, &s.portraits, 0, 1}, {"head_shapes", nullptr, &s.head_shapes, 0, 1}, {"sim_league", &s.sim_league, nullptr, 0, 1},
         {"volume", &s.volume, nullptr, 0, 100}, {"mute", nullptr, &s.mute, 0, 1}, {"setup_done", nullptr, &s.setup_done, 0, 1}, {"mod_iso", nullptr, &s.mod_iso, 0, 1}, {"division", &s.division, nullptr, 1, 3},
     };
     static const char* const kKeys[BIND_COUNT] = {"key_cross", "key_circle", "key_square", "key_triangle", "key_l1", "key_r1", "key_l2", "key_r2", "key_l3", "key_r3", "key_up", "key_down", "key_left", "key_right", "key_start", "key_select",
@@ -232,9 +232,11 @@ double settings_aspect() {
 int g_out_lines = 1080;                             // the picture's height in the window
 // How finely the game's 512 x 448 picture is drawn: across and down on their own, so that every pixel of a 1080p, 1440p or 4K
 // screen gets one of its own (a 16:9 picture needs more across than down)
-int settings_internal_res(bool gpu, int* across) {
+// Automatic Quality makes the picture smaller in steps, when the graphics card has to: first what is drawn finer than the window shows, then, rather than miss pictures, as far as the Low preset (1536 x 896)
+static bool one_smaller(int& over, int& down, int o0, int d0) { if (over * 3 >= down * 4 && over > o0) over--; else if (down > d0) down--; else if (over > o0) over--; else return false; return true; }
+int settings_size(bool gpu, int step, int* across, int* steps) {      // steps: how many of them there are
     static const int L[] = {0, 720, 1080, 1440, 2160};
-    int down, over;
+    int down, over, n_steps = 0;
     if (g_settings.internal_res > 0) down = over = g_settings.internal_res;                   // (tests)
     else {
         const int n = g_settings.resolution ? L[g_settings.resolution] : std::max(448, g_out_lines);
@@ -242,13 +244,20 @@ int settings_internal_res(bool gpu, int* across) {
     }
     if (gpu && (g_settings.aa == 3 || g_settings.aa == 5) && !g_settings.internal_res) {              // supersampling: drawn up to twice as fine, then averaged. As far as the picture can go (4096 x 2688), but every resolution has its own size: a lower one is less work
         const int n = g_settings.resolution ? L[g_settings.resolution] : std::max(448, g_out_lines); const float by = g_settings.aa == 5 ? 2.5f : n <= 1080 ? 2.f : n <= 1440 ? 1.8f : 1.2f;
-        extern int g_res_step; const int d0 = down, o0 = over; down = std::max(down, std::min(6, (int)std::ceil(n * by / 448 - .4f))); over = std::max(over, std::min(8, (int)std::ceil(n * by * 16 / 9 / 512 - .5f)));
-        for (int i = 0; i < g_res_step; i++) { if (over * 3 >= down * 4 && over > o0) over--; else if (down > d0) down--; else if (over > o0) over--; }        // (automatic quality: never below what the window shows)
+        down = std::max(down, std::min(6, (int)std::ceil(n * by / 448 - .4f))); over = std::max(over, std::min(8, (int)std::ceil(n * by * 16 / 9 / 512 - .5f)));
     }
+    if (gpu && !g_settings.internal_res) { const int o0 = std::min(over, 3), d0 = std::min(down, 2); int o = over, d = down; while (n_steps < 20 && one_smaller(o, d, o0, d0)) { n_steps++; if (n_steps == step) over = o, down = d; } if (step > n_steps) over = o, down = d; }
     if (!gpu) down = over = std::min(4, down);
-    if (across) *across = over;
+    if (across) *across = over; if (steps) *steps = n_steps;
     return down;
 }
+int settings_internal_res(bool gpu, int* across) { extern int g_res_step; return settings_size(gpu, g_res_step, across, nullptr); }
+// How far automatic quality may go, and how many dots the picture has at a step
+int settings_last_step() { int o, n; settings_size(true, 0, &o, &n); return n; }
+int settings_native_step() {      // the last one that is about as fine as the window shows
+    const double h = g_out_lines, w = h * 16 / 9; const int last = settings_last_step(); int n = 0; for (int k = 0, o; k <= last; k++) { const int d = settings_size(true, k, &o, nullptr); if (o * 512 >= w * .93 && d * 448 >= h * .93) n = k; } return n;
+}
+double settings_dots(int step) { int o; const int d = settings_size(true, step, &o, nullptr); return (double)o * 512 * d * 448; }
 int settings_fps_limit() { return g_settings.fps_limit >= 0 ? g_settings.fps_limit : std::max(30, std::min(500, g_display_hz)); }
 void settings_apply() {
     extern bool g_opt_widescreen;

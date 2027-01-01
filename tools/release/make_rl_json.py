@@ -51,48 +51,12 @@ choice("window_size", "Window Size", "The size of the window when the game is no
 toggle("vsync", "VSync", "Avoids tearing. Off gives the lowest input lag.", G)
 choice("fps_limit", "Frame Rate Limit", "60 is what the game was made for. More is experimental: smoother, but some animations may not look right yet.", G,
        ["30", "60", "120 (Experimental)", "144 (Experimental)", "Match My Display (Experimental)", "Unlimited (Experimental)"], [30, 60, 120, 144, -1, 0])
-
-G = "Graphics"
-PRESET = ["resolution", "aa", "aniso", "sharpen", "texture_quality", "shadow_quality", "shade_quality", "field_detail", "background_blur", "round"]
-PRESETS = {"Low": (1, 1, 4, 0, 1, 0, 0, 0, 0, 0), "Medium": (2, 4, 8, 0, 2, 1, 1, 1, 1, 1), "High": (0, 3, 16, 5, 2, 2, 2, 1, 1, 1), "Ultra": (4, 5, 16, 10, 3, 3, 3, 2, 1, 1)}
-S.append({"id": "preset", "label": "Graphics Preset", "help": "Sets the options below in one go. Until you choose something here, the game picks what suits your graphics card.", "group": G,
-          "choices": [{"label": n, "set": dict(zip(PRESET, map(str, v)))} for n, v in PRESETS.items()] + [{"label": "Custom", "set": {}}], "defaults": {}})
-choice("aa", "Anti-Aliasing", "Smooths jagged edges. SMAA is light. Supersampling looks the cleanest and costs the most.", G, ["Off", "FXAA", "FXAA High Quality", "SMAA", "Supersampling", "Supersampling + SMAA"], [0, 1, 2, 4, 3, 5])
-toggle("auto_quality", "Automatic Quality", "Lowers Supersampling a little when the graphics card can't keep up.", G, advanced=True)
-choice("texture_quality", "Texture Quality", "The size of uniforms, logos and ballparks. Low and Medium are for cards with little memory.", G, ["Low", "Medium", "High", "Ultra"])
-choice("shadow_quality", "Shadow Quality", "How fine and soft the shadows are.", G, ["Low", "Medium", "High", "Ultra"])
-choice("shade_quality", "Ambient Shading", "The soft shade where things meet.", G, ["Off", "Medium", "High", "Ultra"])
-choice("field_detail", "Field Detail", "Blades of grass and crumbs of dirt.", G, ["Low", "High", "Ultra"])
-choice("crowd", "Crowd", "Lively fills the stands with people in the colors of the two schools.", G, ["Classic", "Lively"])
-choice("aniso", "Anisotropic Filtering", "Keeps the field and signs sharp in the distance.", G, ["Off", "2x", "4x", "8x", "16x"], [0, 2, 4, 8, 16], advanced=True)
-slider("sharpen", "Sharpening", "Brings out fine detail in the finished picture.", G, 0, 100, 5, advanced=True)
-toggle("round", "Rounder Players", "Smooths the outlines of players, caps and gloves.", G, advanced=True)
-choice("gpu_api", "Graphics API", "OpenGL has the new lighting, grass and uniforms. Vulkan is plainer, for PCs where OpenGL gives trouble.", G, ["Automatic", "OpenGL", "Vulkan"], [0, 1, 3], advanced=True)
+choice("sim_timing", "Game Timing", "Real-Time keeps the game's speed the same at any frame rate. Classic follows the frame rate, as on the PS2.", G, ["Classic", "Real-Time"], advanced=True)
 choice("frameskip", "Frame Skip", "Automatic skips drawing a frame only when the PC falls behind.", G, ["Off", "Automatic", "Draw 1 of 2", "Draw 1 of 3", "Draw 1 of 4"], advanced=True)
+toggle("draw_thread", "Graphics Thread", "Draws on a processor core of its own, for a steadier frame rate.", G, advanced=True)
 choice("show_fps", "FPS Counter", "The frame rate in a corner of the picture.", G, ["Off", "Simple", "Detailed"], advanced=True)
 choice("fps_corner", "Counter Position", "The corner the FPS counter sits in.", G, ["Top Left", "Top Right", "Bottom Left", "Bottom Right"], advanced=True)
-choice("sim_timing", "Game Timing", "Real-Time keeps the game's speed the same at any frame rate. Classic follows the frame rate, as on the PS2.", G, ["Classic", "Real-Time"], advanced=True)
-toggle("draw_thread", "Graphics Thread", "Draws on a processor core of its own, for a steadier frame rate.", G, advanced=True)
-toggle("tex_replace", "HD Textures", "The new menus, logos and graphics. Off shows the 2007 originals.", G, advanced=True)
-
-G = "Broadcast"
-choice("scorebug", "Broadcast Look", "The score bug, player cards and transitions. Classic Presentation is the look of 2006 to 2010.", G, ["Modern", "Classic Presentation"])
-choice("ticker", "ESPN Ticker", "Scores, standings and the count at the lower edge.", G, ["Off", "Between Innings", "Always"])
-toggle("theme", "Broadcast Theme", "The theme plays before the game, between innings and after the last out.", G)
-slider("theme_volume", "Theme Volume", "How loud the theme is.", G, 0, 100, 5, when={"theme": "1"})
-toggle("intro_movies", "EA Sports Intro", "The short intro when the game starts. Any button skips it.", G)
-
-G = "Ballpark"
-choice("lighting", "Enhanced Lighting", "The light on the ballpark. Realistic has the natural colors of a camera at the game.", G, ["Off", "Realistic", "Broadcast", "Vivid", "Cinematic"], [0, 4, 1, 2, 3])
-choice("hour", "Time of Day", "For Exhibition the Select Stadium page decides.", G, ["Day", "Evening", "Night", "Mixed"])
-choice("weather", "Weather", "For Exhibition the Select Stadium page decides. Dynasty games have the weather of their region.", G, ["Clear", "Overcast", "Fog", "Rain", "Mixed"])
-toggle("time_passes", "Time Passes", "An afternoon game can end under the lights.", G)
-toggle("cloud_shadows", "Cloud Shadows", "Shadows of clouds drift over the field on clear days.", G, advanced=True)
-slider("lamp_glow", "Tower Light Glow", "The halo around the stadium lights at night.", G, 0, 200, 10, advanced=True)
-choice("background_blur", "Background Blur", "The camera focuses on the pitcher and the field, the stands go soft.", G, ["Off", "Batting", "Batting and Pitching"])
-choice("bokeh", "Bokeh Size", "How far out of focus the background is.", G, ["Small", "Medium", "Large", "Extra Large"], advanced=True)
-
-G = "Image"
+toggle("pause_unfocused", "Pause in the Background", "Pauses the game while you are in another window.", G)
 choice("film_look", "Picture Look", "A color style for the ballpark. The scoreboard keeps its own colors.", G, ["Off", "Film", "Vivid", "Classic TV", "Golden Hour", "Cool", "Black and White"])
 slider("film_amount", "Look Strength", "How much of the picture look is mixed in.", G, 0, 100, 5)
 slider("vignette", "Vignette", "Darkens the corners, as a camera lens does.", G, 0, 100, 5, advanced=True)
@@ -102,6 +66,39 @@ slider("contrast", "Contrast", "The distance between dark and bright.", G, 50, 1
 slider("saturation", "Saturation", "How strong the colors are.", G, 0, 200, 5, advanced=True)
 slider("gamma", "Gamma", "Brightens or darkens the mid-tones.", G, 50, 200, 5, advanced=True)
 choice("crt", "Retro Effect", "Imitates a TV of the era.", G, ["Off", "Scanlines", "CRT Screen"])
+
+G = "Graphics"
+PRESET = ["resolution", "aa", "aniso", "sharpen", "texture_quality", "shadow_quality", "shade_quality", "field_detail", "background_blur", "round"]
+PRESETS = {"Low": (1, 1, 4, 0, 1, 0, 0, 0, 0, 0), "Medium": (2, 4, 8, 0, 2, 1, 1, 1, 1, 1), "High": (0, 3, 16, 5, 2, 2, 2, 1, 1, 1), "Ultra": (4, 5, 16, 10, 3, 3, 3, 2, 1, 1), "Handheld": (1, 4, 4, 0, 1, 0, 0, 0, 0, 0)}
+S.append({"id": "preset", "label": "Graphics Preset", "help": "Sets the options below in one go. Until you choose something here, the game picks what suits your graphics card.", "group": G,
+          "choices": [{"label": n, "set": dict(zip(PRESET, map(str, v)))} for n, v in PRESETS.items()] + [{"label": "Custom", "set": {}}], "defaults": {}})
+choice("aa", "Anti-Aliasing", "Smooths jagged edges. SMAA is light. Supersampling looks the cleanest and costs the most.", G, ["Off", "FXAA", "FXAA High Quality", "SMAA", "Supersampling", "Supersampling + SMAA"], [0, 1, 2, 4, 3, 5])
+toggle("auto_quality", "Automatic Quality", "Draws the picture a little smaller when the graphics card can't keep up.", G, advanced=True)
+choice("texture_quality", "Texture Quality", "The size of uniforms, logos and ballparks. Low and Medium are for cards with little memory.", G, ["Low", "Medium", "High", "Ultra"])
+choice("shadow_quality", "Shadow Quality", "How fine and soft the shadows are.", G, ["Low", "Medium", "High", "Ultra"])
+choice("shade_quality", "Ambient Shading", "The soft shade where things meet.", G, ["Off", "Medium", "High", "Ultra"])
+choice("field_detail", "Field Detail", "Blades of grass and crumbs of dirt.", G, ["Low", "High", "Ultra"])
+choice("crowd", "Crowd", "Lively fills the stands with people in the colors of the two schools.", G, ["Classic", "Lively"])
+choice("aniso", "Anisotropic Filtering", "Keeps the field and signs sharp in the distance.", G, ["Off", "2x", "4x", "8x", "16x"], [0, 2, 4, 8, 16], advanced=True)
+slider("sharpen", "Sharpening", "Brings out fine detail in the finished picture.", G, 0, 100, 5, advanced=True)
+toggle("round", "Rounder Players", "Smooths the outlines of players, caps and gloves.", G, advanced=True)
+choice("gpu_api", "Graphics API", "OpenGL has the new lighting, grass and uniforms. Vulkan is plainer, for PCs where OpenGL gives trouble.", G, ["Automatic", "OpenGL", "Vulkan"], [0, 1, 3], advanced=True)
+toggle("tex_replace", "HD Textures", "The new menus, logos and graphics. Off shows the 2007 originals.", G, advanced=True)
+choice("lighting", "Enhanced Lighting", "The light on the ballpark. Realistic has the natural colors of a camera at the game.", G, ["Off", "Realistic", "Broadcast", "Vivid", "Cinematic"], [0, 4, 1, 2, 3])
+choice("hour", "Time of Day", "For Exhibition the Select Stadium page decides.", G, ["Day", "Evening", "Night", "Mixed"])
+choice("weather", "Weather", "For Exhibition the Select Stadium page decides. Dynasty games have the weather of their region.", G, ["Clear", "Overcast", "Fog", "Rain", "Mixed"])
+toggle("time_passes", "Time Passes", "An afternoon game can end under the lights.", G)
+toggle("cloud_shadows", "Cloud Shadows", "Shadows of clouds drift over the field on clear days.", G, advanced=True)
+slider("lamp_glow", "Tower Light Glow", "The halo around the stadium lights at night.", G, 0, 200, 10, advanced=True)
+choice("background_blur", "Background Blur", "The camera focuses on the pitcher and the field, the stands go soft.", G, ["Off", "Batting", "Batting and Pitching"])
+choice("bokeh", "Bokeh Size", "How far out of focus the background is.", G, ["Small", "Medium", "Large", "Extra Large"], advanced=True)
+
+G = "Broadcast"
+choice("scorebug", "Broadcast Look", "The score bug, player cards and transitions. Classic Presentation is the look of 2006 to 2010.", G, ["Modern", "Classic Presentation"])
+choice("ticker", "ESPN Ticker", "Scores, standings and the count at the lower edge.", G, ["Off", "Between Innings", "Always"])
+toggle("theme", "Broadcast Theme", "The theme plays before the game, between innings and after the last out.", G)
+slider("theme_volume", "Theme Volume", "How loud the theme is.", G, 0, 100, 5, when={"theme": "1"})
+toggle("intro_movies", "EA Sports Intro", "The short intro when the game starts. Any button skips it.", G)
 
 G = "Camera"
 choice("pitching_camera", "Pitching Camera", "Broadcast stands further back. Behind the Batter shows the pitch come in.", G, ["Original", "Broadcast", "Behind the Batter"])
@@ -164,7 +161,6 @@ choice("mute", "Sound", "Mutes the game.", G, ["On", "Muted"])
 toggle("fight_songs", "Fight Songs", "The schools' fight songs play among your songs in the menus.", G)
 
 G = "Game"
-toggle("pause_unfocused", "Pause in the Background", "Pauses the game while you are in another window.", G)
 choice("division", "Division", "Which of College Baseball 27's games starts. Each has its own dynasties.", G, ["Division I", "Division II", "Division III"], [1, 2, 3])
 toggle("mod_iso", "College Baseball 27", "Off plays the original game of 2007. The two have saves of their own.", G, advanced=True)
 
@@ -238,7 +234,7 @@ def build(defaults):
         "inputs": [{
             "id": "game", "role": "game",
             "label": "Your disc image of MVP 07 NCAA Baseball for PlayStation 2, USA, SLUS-21582 (.iso, .chd, .cso or .zso)",
-            "help": "The original, unchanged disc. College Baseball 27 comes with this game and is added by itself.",
+            "help": "The original MVP 07 NCAA Baseball disc, not the College Baseball 27 ISO. The mod is already in the game.",
             "formats": [{"type": "file", "extensions": ["iso", "chd", "cso", "zso", "bin", "img"]}],
             "check": {"ids": ["SLUS-21582"]},
             "dumps": [{"name": "USA", "size": 4300275712, "crc32": "9a9c2fc9"}],
@@ -259,7 +255,7 @@ def build(defaults):
         ],
         "exit_codes": {
             "20": "It couldn't find your disc image. Choose it again on this page.",
-            "21": "Your disc image can't be used. It has to be the original, unchanged MVP 07 NCAA Baseball for PlayStation 2, USA version (SLUS-21582).",
+            "21": "This disc image can't be used. Choose the original, unmodded MVP 07 NCAA Baseball (PS2, USA, SLUS-21582), not the College Baseball 27 ISO. The mod is already in the game.",
             "22": "There is not enough free space on this drive. The game needs about 2.5 GB more.",
             "23": "The game can't write to its own folder. Is the drive full or write-protected?",
             "24": "Files of the game are missing or damaged. Install it again.",

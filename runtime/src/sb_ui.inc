@@ -7,7 +7,7 @@ static const SbPic kSb[SB_PICS] = {{"art", 1920, 1080}, {"field", 1920, 1080}, {
     {"board", 626, 116}, {"long", 1587, 137}, {"lower", 867, 175}, {"mark", 52, 99}, {"arrow", 25, 33}, {"ball0", 117, 117}, {"ball1", 117, 117}, {"dust", 32, 32}, {"glow", 150, 150}, {"tclay", 116, 1080}, {"tlogo", 735, 203}};
 struct SbHave { std::future<Pic> job; int w = 0, h = 0, jw = 0, jh = 0; bool none = false; }; static SbHave s_sb[SB_PICS];
 static Pic sb_read(int i, int W, int H) {                                  // brought to W x H, each pixel the mean of those it stands for
-    Pic p, o; const std::string f = art_file((std::string("textures/teams/bc_sb") + kSb[i].name + ".png").c_str()); if (f.empty() || !png_load(f, p.px, p.w, p.h) || p.w < 1) return o; W = std::min(W, p.w); H = std::min(H, p.h); if (W == p.w && H == p.h) return p;
+    Pic p, o; const std::string f = art_file((std::string("textures/teams/bc_sb") + kSb[i].name + ".png").c_str()); if (f.empty() || !png_load(f, p.px, p.w, p.h) || p.w < 1) { fprintf(stderr, "[art] launcher: can't read bc_sb%s.png (%s)\n", kSb[i].name, f.empty() ? "no mod has it" : f.c_str()); return o; } W = std::min(W, p.w); H = std::min(H, p.h); if (W == p.w && H == p.h) return p;
     o.w = W; o.h = H; o.px.resize((size_t)W * H); const double kx = (double)p.w / W, ky = (double)p.h / H;
     for (int y = 0; y < H; y++) { const double y0 = y * ky, y1 = std::min((double)p.h, y0 + ky); for (int x = 0; x < W; x++) { const double x0 = x * kx, x1 = std::min((double)p.w, x0 + kx); double s[4] = {}, n = 0;
         for (int j = (int)y0; j < y1; j++) { const double wy = std::min(y1, j + 1.0) - std::max(y0, (double)j); for (int q = (int)x0; q < x1; q++) { const double g = wy * (std::min(x1, q + 1.0) - std::max(x0, (double)q)); const u32 c = p.px[(size_t)j * p.w + q]; const double a = (c >> 24) * g; s[0] += (c & 255) * a; s[1] += (c >> 8 & 255) * a; s[2] += (c >> 16 & 255) * a; s[3] += a; n += g; } }
@@ -53,7 +53,7 @@ static void sb_cover(int i, float a, float z, float dx, float dy, float ax = 960
     sb_part(i, std::min(0.f, X - ax * K + dx * S), std::min(0.f, Y - ay * K + dy * S), 1920 * K, 1080 * K, 0, 0, 1, 1, a);
 }
 static void sb_spin(float x, float y, float w, float a) {                   // something is being loaded: a ring of chalk that turns (scorebook.inc, sb_spinner)
-    const float T = (float)(sb_ms() / 1000), cx = x + w / 2, cy = y + w / 2, r = w * .42f; const bool d = sb_have(SB_DUST);
+    const float T = (float)(sb_ms() / 1000), cx = x + w / 2, cy = y + w / 2, r = w * .42f; const bool d = sb_have(SB_DUST); { extern std::atomic<int> g_title_ring; g_title_ring = (int)(std::fmod(sb_ms(), 3600000)) | 1; }
     for (int i = 0; i < 36; i++) { const float u = i / 36.f, g = u * 5.6f + T * 3.6f, z = r * (.07f + .15f * u), X = cx + std::cos(g) * r, Y = cy + std::sin(g) * r, k = a * (.06f + .94f * u * u); if (d) sb_part(SB_DUST, OX + (X - z) * S, OY + (Y - z) * S, 2 * z * S, 2 * z * S, 0, 0, 1, 1, k); else s_ui.rect(OX + (X - z * .3f) * S, OY + (Y - z * .3f) * S, .6f * z * S, .6f * z * S, rgba(255, 238, 205, (u8)(255 * k)), z * S); }
 }
 static const char* const COPYRIGHT = "MVP 07 NCAA Baseball   \xC2\xA9 2007 Electronic Arts Inc.";

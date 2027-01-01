@@ -23,6 +23,9 @@
 #include <string>
 #include <vector>
 #include <csignal>
+#if !defined(_WIN32)
+#include <sys/resource.h>
+#endif
 
 RuntimeConfig g_cfg;
 extern int g_year_shift;                     // hle.cpp: the calendar's first year - 2005
@@ -67,6 +70,13 @@ extern "C" __declspec(dllimport) void* __stdcall GetCurrentProcess(void); extern
 static std::map<std::string, int> s_logcount;
 static std::recursive_mutex s_log_mx;   // recursive: the crash/SIGINT handler logs from inside rlog too
 std::string g_roster_status = "Original (2007)";
+// MVP_TITLELOG: from the intro to "Press Start", what is seen and heard and when (tests)
+bool title_logs() { static const bool on = std::getenv("MVP_TITLELOG") != nullptr; return on; }
+void title_log(const char* fmt, ...) { if (!title_logs()) return; u64 host_time_ns(); char b[400]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); fprintf(stderr, "[title] %.0f ms: %s\n", host_time_ns() / 1e6, b); }
+std::atomic<int> g_title_ring{0}; bool title_logs();      // the ring's place, as it was drawn last
+void title_seen() {                                                    // a picture goes into the window: does the ring stand where it stood?
+    if (!title_logs()) return; u64 host_time_ns(); static int ring = 0; static u64 at = 0; static double most = 0; const int r = g_title_ring; if (r == ring) return; const u64 now = host_time_ns(); const double ms = (now - at) / 1e6; if (at && ms > 50 && ms < 60000) title_log("the ring stood still for %.0f ms", ms); ring = r; at = now; (void)most;
+}
 void rlog(const char* key, const char* fmt, ...) {
     std::lock_guard<std::recursive_mutex> lk(s_log_mx);  // the graphics / raster threads log too
     int& n = s_logcount[key];
@@ -415,8 +425,9 @@ static void prof_dump() {
 extern u64 g_game_frames;
 // What goes wrong for good leaves a line in the log: which error, where (library and offset; the program's own offsets can be looked up in the build that was given out) and how it got there
 static LPTOP_LEVEL_EXCEPTION_FILTER s_filter_before = nullptr;
+void gpu_crashed_in(const char* module); static bool s_crash_told = false;
 static void crash_place(const char* what, DWORD64 at) {
-    HMODULE m = nullptr; char name[MAX_PATH] = "?"; if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &m) && m) GetModuleFileNameA(m, name, sizeof name); const char* e = std::strrchr(name, '\\'); fprintf(stderr, "[crash] %s %s+%llx\n", what, e ? e + 1 : name, (unsigned long long)(m ? at - (DWORD64)m : at));
+    HMODULE m = nullptr; char name[MAX_PATH] = "?"; if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &m) && m) GetModuleFileNameA(m, name, sizeof name); const char* e = std::strrchr(name, '\\'); fprintf(stderr, "[crash] %s %s+%llx\n", what, e ? e + 1 : name, (unsigned long long)(m ? at - (DWORD64)m : at)); if (!s_crash_told) { s_crash_told = true; gpu_crashed_in(e ? e + 1 : name); }      // (the first place alone: where it happened)
 }
 static LONG WINAPI on_crash(EXCEPTION_POINTERS* x) {
     static LONG once = 0; if (InterlockedExchange(&once, 1)) return s_filter_before ? s_filter_before(x) : EXCEPTION_CONTINUE_SEARCH;
@@ -433,25 +444,50 @@ static void prof_dump() {}
 static void prof_start() {
     HANDLE me = nullptr; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, FALSE, DUPLICATE_SAME_ACCESS); if (!me) return;
     std::thread([me] {
+        if (const char* e = std::getenv("MVP_PROF")) Sleep((DWORD)std::max(0, std::atoi(e)) * 1000);      // (a number: so many seconds after the start)
         const uintptr_t base = (uintptr_t)GetModuleHandleW(nullptr); const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew); const uintptr_t size = nt->OptionalHeader.SizeOfImage;
-        std::unordered_map<uintptr_t, u32> in, out; u64 n = 0, idle = 0; const DWORD t0 = GetTickCount(); DWORD last = t0; const u64 f0 = g_game_frames; timeBeginPeriod(1);
+        std::unordered_map<uintptr_t, u32> in, out, by; u64 n = 0, idle = 0; const DWORD t0 = GetTickCount(); DWORD last = t0; const u64 f0 = g_game_frames; timeBeginPeriod(1);
         for (;;) {
-            Sleep(1); CONTEXT c; c.ContextFlags = CONTEXT_CONTROL; if (SuspendThread(me) == (DWORD)-1) return; const bool ok = GetThreadContext(me, &c); ResumeThread(me); if (!ok) continue;
+            Sleep(1); CONTEXT c; c.ContextFlags = CONTEXT_FULL; if (SuspendThread(me) == (DWORD)-1) return; const bool ok = GetThreadContext(me, &c); uintptr_t via = 0; if (ok && c.Rip - base >= size) { CONTEXT w = c; for (int i = 0; i < 40 && w.Rip; i++) { DWORD64 b = 0, fr = 0; void* d = nullptr; if (const PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(w.Rip, &b, nullptr)) RtlVirtualUnwind(UNW_FLAG_NHANDLER, b, w.Rip, f, &w, &d, &fr, nullptr); else { w.Rip = *(DWORD64*)w.Rsp; w.Rsp += 8; } if (w.Rip - base < size) { via = w.Rip - base; break; } } } ResumeThread(me); if (!ok) continue; if (via) by[via]++;
             n++; if (c.Rip - base < size) in[c.Rip - base]++; else out[c.Rip]++;
-            if (GetTickCount() - last < 20000) continue; last = GetTickCount();
+            if (GetTickCount() - last < (std::getenv("MVP_PROF_EVERY") ? (DWORD)std::atoi(std::getenv("MVP_PROF_EVERY")) : 20000)) continue; last = GetTickCount();
             if (FILE* f = fopen("mvp07.prof", "w")) {
                 fprintf(f, "samples %llu, %lu ms, %llu frames\n", (unsigned long long)n, (unsigned long)(last - t0), (unsigned long long)(g_game_frames - f0)); std::map<std::string, u32> lib;
                 for (auto& k : out) { HMODULE h = nullptr; char name[MAX_PATH] = "?"; if (GetModuleHandleExA(6, (LPCSTR)k.first, &h) && h) GetModuleFileNameA(h, name, sizeof name); const char* e = std::strrchr(name, '\\'); FARPROC near_ = nullptr; (void)near_; char at[40]; snprintf(at, sizeof at, "+%llx", (unsigned long long)(h ? k.first - (uintptr_t)h : 0) & ~0xffull); lib[std::string(e ? e + 1 : name) + at] += k.second; }
-                for (auto& k : lib) fprintf(f, "m %s %u\n", k.first.c_str(), k.second); for (auto& k : in) fprintf(f, "x %llx %u\n", (unsigned long long)k.first, k.second); fclose(f);
+                for (auto& k : lib) fprintf(f, "m %s %u\n", k.first.c_str(), k.second); for (auto& k : by) fprintf(f, "b %llx %u\n", (unsigned long long)k.first, k.second); for (auto& k : in) fprintf(f, "x %llx %u\n", (unsigned long long)k.first, k.second); fclose(f);
             }
         }
     }).detach();
 }
 #else
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <signal.h>
+#include <sys/ucontext.h>
+// where it happened goes into the log (offsets, to be looked up in the build that was given out); then the system writes its own report
+static void on_segv(int sig, siginfo_t* si, void* uc) {
+    signal(sig, SIG_DFL); uintptr_t pc = 0;
+#if defined(__arm64__)
+    pc = (uintptr_t)((ucontext_t*)uc)->uc_mcontext->__ss.__pc;
+#elif defined(__x86_64__)
+    pc = (uintptr_t)((ucontext_t*)uc)->uc_mcontext->__ss.__rip;
+#endif
+    auto place = [](const char* what, uintptr_t at) { Dl_info d{}; const bool ok = dladdr((void*)at, &d) && d.dli_fname; const char* e = ok ? std::strrchr(d.dli_fname, '/') : nullptr; fprintf(stderr, "[crash] %s %s+%lx %s\n", what, e ? e + 1 : "?", (unsigned long)(ok ? at - (uintptr_t)d.dli_fbase : at), ok && d.dli_sname ? d.dli_sname : ""); };
+    fprintf(stderr, "\n[crash] signal %d, address %p\n", sig, si->si_addr); place("at", pc); void* bt[40]; const int n = backtrace(bt, 40); for (int i = 0; i < n; i++) place("  from", (uintptr_t)bt[i]); fflush(stderr); raise(sig);
+}
+static void crash_handler_install() {
+    struct sigaction sa = {}; sa.sa_sigaction = on_segv; sa.sa_flags = SA_SIGINFO | SA_ONSTACK; static char altstack[1 << 17]; stack_t st = {}; st.ss_sp = altstack; st.ss_size = sizeof altstack; sigaltstack(&st, nullptr);
+    for (int g : {SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGTRAP}) sigaction(g, &sa, nullptr);
+}
+#else
 static void crash_handler_install() {}
+#endif
 static void prof_start() {}
 static void prof_dump() {}
 #endif
+
+void prof_thread(const char* who) { const char* e = std::getenv("MVP_PROF"); if (e && !std::strcmp(e, who)) prof_start(); }          // MVP_PROF=3d, MVP_PROF=draw: the other two threads instead of the game's
 
 // ---------------------------------------------------------------- main
 static void on_signal(int sig) {
@@ -504,8 +540,14 @@ static void mod_numbers(const std::string& dir) {
 
 bool g_launch_on = false;                               // the launcher's window only shows how the mod is put together, then the game starts by itself
 int main(int argc, char** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--gpu-programs")) { extern int gpu_programs(); crash_handler_install(); std::_Exit(gpu_programs()); }      // (gs_gpu.cpp, gpu_prepare)
     rl_begin(argc, argv);
     { extern void data_dir_init(const char*); data_dir_init(argc ? argv[0] : nullptr); }   // the game folder becomes the current directory
+#if !defined(_WIN32)
+    {   // how many files may be open at once: 256 for an app on a Mac, which is not much with the disc, the songs, the mods and the graphics driver. (Apple's system takes no more than 10240 here)
+        rlimit r{}; if (!getrlimit(RLIMIT_NOFILE, &r)) { const rlim_t was = r.rlim_cur, want = std::min<rlim_t>(r.rlim_max, 10240); if (was < want) { r.rlim_cur = want; if (setrlimit(RLIMIT_NOFILE, &r)) getrlimit(RLIMIT_NOFILE, &r); } fprintf(stderr, "open files: %llu at most (%llu before)\n", (unsigned long long)r.rlim_cur, (unsigned long long)was); }
+    }
+#endif
     std::signal(SIGTERM, on_signal);
     if (const char* w = std::getenv("MVP_RWATCH")) {
         g_rwatch_lo = (u32)std::strtoul(w, nullptr, 16);
@@ -521,7 +563,7 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, on_signal);
     std::signal(SIGSEGV, on_signal);
     crash_handler_install();
-    if (std::getenv("MVP_PROF")) prof_start();
+    if (const char* e = std::getenv("MVP_PROF")) { if (std::strcmp(e, "3d") && std::strcmp(e, "draw")) prof_start(); }
 #ifdef _WIN32
     else if (FILE* f = fopen("mvp07.ini", "r")) { char l[200]; while (fgets(l, sizeof l, f)) if (!std::strncmp(l, "profile = 1", 11)) { prof_start(); break; } fclose(f); }
 #endif
@@ -602,6 +644,7 @@ int main(int argc, char** argv) {
     settings_apply();
     // The disc, the mods and the songs are read while the intro runs; what is left of it stands behind the title picture. Nothing here draws or plays.
     std::atomic<bool> ready{false}; extern void frontend_intro(); extern void frontend_wait(const std::atomic<bool>& ready);
+    { extern void gpu_prepare(); gpu_prepare(); }
     std::thread loading([&] {
     struct Done { std::atomic<bool>& r; ~Done() { r = true; } } done{ready};
     mem_init();
@@ -640,6 +683,7 @@ int main(int argc, char** argv) {
         for (const std::string& m : dirs) mod_numbers(m);
     }
     soundtrack_begin();
+    { extern void gs_art_begin(), gpu_pictures_ahead(); gs_art_begin(); gpu_pictures_ahead(); }
     { extern void iso_warm(); iso_warm(); }
     });
     frontend_intro(); frontend_wait(ready); loading.join();

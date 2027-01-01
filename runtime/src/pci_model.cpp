@@ -70,13 +70,16 @@ PciOut pci_swing(const PciShape& s, const PciMan& m, int type, int strikes, floa
 }
 // How far the stick is pushed, 0 to 1 -> how far that goes. The end stays the end whatever the setting, so the reach never changes
 static float bend(float v, const PciStick& s, int own) { static const float C[3] = {1.f, 1.45f, 2.f}; const float k = clamp((float)(s.sens + own - 50), 0, 100) / 50 - 1; return std::pow(v, C[s.curve < 0 ? 0 : s.curve > 2 ? 2 : s.curve] * std::exp2(-k * .8f)); }
-void pci_move(float& x, float& y, float ax, float ay, float sx, float sy, bool keys, float dt, const PciStick& s) {
+static const bool EVEN_PUSH = true;                                     // false: diagonals as in Beta 1 and 2 (the same push goes up to half as far again there). Nothing else depends on it
+void pci_move(float& x, float& y, float ax, float ay, float sx, float sy, bool keys, float dt, const PciStick& s, float bx, float by) {
     const float dead = clamp((float)s.dead, 0, 40) / 100, r = std::min(1.f, std::hypot(sx, sy)); float ox = 0, oy = 0;
-    if (r > dead) { const float k = std::min(1.f, (r - dead) / (.97f - dead)), m = std::max(std::fabs(sx), std::fabs(sy)); ox = sx / m * bend(k, s, s.sens_x); oy = sy / m * bend(k, s, s.sens_y); }      // (the stick's round way reaches into the corners)
+    if (r > dead) {      // the same push goes equally far in every direction; only towards the stick's edge its round way is stretched into the corners (standing where the stick is; wandering needs no corners)
+        const float k = std::min(1.f, (r - dead) / (.97f - dead)), l = std::hypot(sx, sy), m = std::max(std::fabs(sx), std::fabs(sy)), f = EVEN_PUSH ? (1 + (s.mode == 1 ? 0 : (l / m - 1) * k * k)) / l : 1 / m; ox = sx * f * bend(k, s, s.sens_x); oy = sy * f * bend(k, s, s.sens_y);
+    }
     if (s.mode == 1) {                                                 // it wanders on, and stays when the stick is let go
         const float v = 2.7f * std::exp2((clamp((float)s.sens, 0, 100) / 50 - 1) * 1.2f), len = std::max(1.f, std::hypot(ox, oy)); x += ox / len * v * dt; y += oy / len * v * .9f * dt;
     } else {                                                           // it stands where the stick is
-        const float tx = ax + ox * (ox > 0 ? PCI_REACH_X - ax : PCI_REACH_X + ax), ty = ay + oy * (oy > 0 ? PCI_REACH_Y - ay : PCI_REACH_Y + ay), tau = clamp((float)s.smooth, 0, 100) * .0012f + (keys ? .055f : 0), k = tau > 0 ? 1 - std::exp(-dt / tau) : 1; x += (tx - x) * k; y += (ty - y) * k;
+        const float tx = clamp(ax + ox * (ox > 0 ? PCI_REACH_X - ax : PCI_REACH_X + ax) + bx, -PCI_REACH_X, PCI_REACH_X), ty = clamp(ay + oy * (oy > 0 ? PCI_REACH_Y - ay : PCI_REACH_Y + ay) + by, -PCI_REACH_Y, PCI_REACH_Y), tau = clamp((float)s.smooth, 0, 100) * .0012f + (keys ? .055f : 0), k = tau > 0 ? 1 - std::exp(-dt / tau) : 1; x += (tx - x) * k; y += (ty - y) * k;
     }
     x = clamp(x, -PCI_REACH_X, PCI_REACH_X); y = clamp(y, -PCI_REACH_Y, PCI_REACH_Y);
 }

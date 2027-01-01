@@ -95,7 +95,7 @@ void data_dir_init(const char* argv0) {
     s_program_dir = program_dir(argv0);
     fs::path prog = s_program_dir;
     fs::path dir;
-    bool kept = false;                                                  // by RecompLauncher
+    bool kept = false, bundled = false;                                                  // by RecompLauncher
 #if defined(_WIN32)
     if (const wchar_t* r = _wgetenv(L"RECOMPLAUNCHER_DATA")) if (*r) dir = r, kept = true;
 #else
@@ -105,12 +105,12 @@ void data_dir_init(const char* argv0) {
     else if (const char* h = std::getenv("MVP_HOME")) dir = h;
     else if (is_game_folder(fs::current_path(ec))) dir = fs::current_path(ec);
     else {
-        const bool bundle = prog.string().find(".app/Contents") != std::string::npos;
+        const bool bundle = prog.string().find(".app/Contents") != std::string::npos; bundled = bundle;
         if (!bundle && (is_game_folder(prog) || fs::exists(prog / "portable", ec))) dir = prog;
         else {
 #if defined(__APPLE__)
             const char* home = std::getenv("HOME");
-            dir = fs::path(home ? home : ".") / "Library" / "Application Support" / "MVP07 Recomp";
+            dir = fs::path(home ? home : ".") / "Library" / "Application Support" / "MVP 27 College Baseball";
 #elif defined(_WIN32)
             const char* la = std::getenv("LOCALAPPDATA");
             dir = fs::path(la ? la : ".") / "MVP07 Recomp";
@@ -139,7 +139,7 @@ void data_dir_init(const char* argv0) {
         }
     }
     if (!fs::equivalent(fs::current_path(ec), prog, ec)) for (auto it = fs::directory_iterator(prog / "Soundtrack", ec); !ec && it != fs::directory_iterator(); it.increment(ec)) if (it->path().extension() == ".txt" && !fs::exists(fs::path("Soundtrack") / it->path().filename(), ec)) { std::error_code e; fs::create_directories("Soundtrack", e); fs::copy_file(it->path(), fs::path("Soundtrack") / it->path().filename(), e); }      // (the list of songs that go well with the game)
-    if ((kept || g_rl_prepare) && !std::getenv("MVP_STDERR")) {                   // logs/: the last ones are kept, the launcher sends the newest one along with a report
+    if ((kept || bundled || g_rl_prepare) && !std::getenv("MVP_STDERR")) {                   // logs/: the last ones are kept, the launcher sends the newest one along with a report
         const std::string n = g_rl_prepare ? "setup" : "mvp27"; fs::create_directories("logs", ec); auto at = [&](int k) { return fs::path("logs") / (n + (k ? "-" + std::to_string(k) : std::string()) + ".log"); };
         for (int k = 3; k > 0; k--) { std::error_code e; if (fs::exists(at(k - 1), e)) fs::rename(at(k - 1), at(k), e); } if (std::freopen(at(0).string().c_str(), "w", stderr)) s_log_file = at(0).generic_string();
     }
@@ -168,6 +168,9 @@ bool mod_switch(const ModFolder& m, bool on, std::string& why) {
 
 // starts this program again, on its own (a division is chosen in the game: frontend_div.inc)
 #include <vector>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #if !defined(_WIN32)
 #include <spawn.h>
 extern char** environ;
@@ -184,7 +187,7 @@ bool program_again(const std::vector<std::string>& args, const std::vector<std::
 #else
     std::error_code ec; std::string me = fs::read_symlink("/proc/self/exe", ec).string();
 #ifdef __APPLE__
-    extern int _NSGetExecutablePath(char*, unsigned*); char b[4096]; unsigned z = sizeof b; if (!_NSGetExecutablePath(b, &z)) me = b;
+    char b[4096]; uint32_t z = sizeof b; if (!_NSGetExecutablePath(b, &z)) me = b;
 #endif
     if (me.empty()) return false;
     for (auto& e : env) setenv(e.first.c_str(), e.second.c_str(), 1);

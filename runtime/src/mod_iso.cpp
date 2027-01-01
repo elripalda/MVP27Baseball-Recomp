@@ -54,7 +54,8 @@ static const char* const kOurs[] = {
 // Changed functions that stay ours too: they feed a score bar of the mod's own, which our layouts don't have ...
 static const std::vector<u32> kOurCode = {
     0x001e48b0,                                                        // loads two more fonts for it
-    0x002357a0, 0x00236138 };                                          // update it when the count or the score changes
+    0x002357a0, 0x00236138,                                            // update it when the count or the score changes
+    0x001e4d18, 0x001edde0 };                                          // in games with Hawaii they load a score bar of its own (COOPLAY.BIG, COOPOV.BIG): ours isn't made for that, the game stopped as it began
 // ... and so does this part of the game's font list (two names, for those fonts)
 static const struct { u32 at, n; } kOurData[] = {{0x009208e8, 16}, {0x00904278, 12}};       // (and the name of the table with the files: ours has them all)
 // Conferences whose logo has been drawn anew since 2006: the mod's is the right one, a replacement for the old one is not

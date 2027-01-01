@@ -74,6 +74,7 @@ struct Settings {
     bool check_updates = false;    // the launcher looks for a newer version on the releases page at start
     int  menu_size = 100;         // the game's menus, in percent of the size they are laid out for (gs.cpp: menu_scale)
     int  menu_back = 0;           // the menus go back with 0 circle, 1 triangle (as on the PS2)
+    int  quick_look = 1;          // the quick menus of a game: 1 in the look of the broadcast that is on (quick_look.inc), 0 as they were before, in slate and gold
     int  scorebug = 0;            // the score bug and the graphics that belong to it: 0 modern (broadcast.cpp), 1 the network's look of 2006 to 2010 (bc_classic.inc); from the next start on
     int  ticker = 1; int camera_back = 1;       // how much more of the field is on the picture: 0 as the game has it, 1 a little, 2 more              // the ticker at the lower edge: 0 never, 1 between the halves, 2 always
     int  light = 4;               // the light of the ballpark (OpenGL): 0 as it was, 1 broadcast, 2 vivid, 3 cinematic, 4 realistic

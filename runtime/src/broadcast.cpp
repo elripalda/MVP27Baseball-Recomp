@@ -1,5 +1,6 @@
 #include "broadcast.h"
 #include "pci_shapes.h"
+#include "school_names.h"
 #include "pad.h"
 #include "ui.h"
 #include "pad_icons.h"
@@ -17,6 +18,7 @@
 #include <deque>
 #include <functional>
 #include <initializer_list>
+#include <cerrno>
 #include <map>
 #include <set>
 #include <memory>
@@ -29,7 +31,8 @@ void bc_publish(const BcGame& g) { auto p = std::make_shared<BcGame>(g); dt_post
 bool png_load(const std::string& path, std::vector<uint32_t>& rgba, int& w, int& h);
 struct BcPic { std::vector<uint32_t> px; int w = 0, h = 0; };
 static std::map<std::string, BcPic> s_pic;                             // the kit's pictures: teams/bc_<name>.png
-static const BcPic& pic(const std::string& path) { static std::mutex mx; std::lock_guard<std::mutex> l(mx); BcPic& p = s_pic[path]; if (!p.w && p.h == 0) { p.h = -1; int w, h; std::vector<uint32_t> v; if (!path.empty() && png_load(path, v, w, h)) { p.px.swap(v); p.w = w; p.h = h; } } return p; }
+static const BcPic& pic(const std::string& path) { static std::mutex mx; std::lock_guard<std::mutex> l(mx); BcPic& p = s_pic[path]; if (!p.w && p.h == 0) { p.h = -1; int w, h; std::vector<uint32_t> v; if (!path.empty() && png_load(path, v, w, h)) { p.px.swap(v); p.w = w; p.h = h; }
+        else if (path.find("/bc_sb") != std::string::npos) { static std::map<std::string, int> tries; const int n = ++tries[path]; if (n < 4) p.h = 0; fprintf(stderr, "[art] can't read %s (try %d): %s\n", path.c_str(), n, std::strerror(errno)); } } return p; }      // (the menus' own pictures are always there: what went wrong once is tried again)
 static std::string s_dir;
 static const BcPic& small_logo(const std::string& path) {                // a school's logo for the ticker: a third of its size, so that hundreds of them take no memory worth speaking of
     static std::mutex mx; static std::map<std::string, BcPic> made; std::lock_guard<std::mutex> l(mx); BcPic& p = made[path]; if (p.w || p.h) return p; p.h = -1; int w, h; std::vector<uint32_t> v; if (path.empty() || !png_load(path, v, w, h) || w < 3 || h < 3) return p;
@@ -588,7 +591,7 @@ static void bases_frame(BcCanvas& c, uint32_t rgb) {
     { const float x = P[0][0], y = P[0][1]; auto H = [&](float w, float t, float m, float b, uint32_t k) { c.poly({x - w, y + t, x + w, y + t, x + w, y + m, x, y + b, x - w, y + m}, k); }; H(17, -9.4f, 6, 18.6f, 0x12110f); H(14.6f, -6.6f, 5.4f, 15.6f, 0x5a5852); H(14.6f, -7, 3.6f, 13, 0xd9d6cc); H(13.4f, -6, 2.4f, 10.6f, 0xf6f4ee); }
 }
 static void bases_dot(BcCanvas& c, uint32_t rgb) { for (int i = 3; i > 0; i--) { const float R = 15.5f + i; c.round(28 - R, 31.5f - R, 2 * R, 2 * R, R, 0x000000, .2f); } c.circle(28, 28, 17.2f, 0x12110f); c.circle(28, 28, 16, 0xffffff); c.circle(28, 28, 12.6f, rgb); }      // 56 x 60
-struct LiveView { float x, y, w, h; bool show; } g_lv; static std::vector<BcQuad> s_lq; std::atomic<bool> g_live_view{false};
+struct LiveView { float x, y, w, h; bool show; } g_lv; static std::vector<BcQuad> s_lq; std::atomic<bool> g_live_view{false}, g_quick_menu{false}, g_quick_left{false}; static uint32_t s_quick_card = 0;      // s_quick_card: when a player's card of the quick menu was last seen in the corner of the score bug
 // ---------------------------------------------------------------- when what is shown
 // A thread of its own draws the pictures (a panel takes longer than a frame); until one is ready the old one stays, or nothing if it said something else.
 struct BcJob { std::string key; std::function<void(BcCanvas&)> draw; float unit, x, y, w, h, kx, ky; std::vector<uint32_t> px; int pw = 0, ph = 0; std::atomic<bool> done{false}, dead{false}; void run() { if (dead) return; BcCanvas c(x, y, w, h, kx / unit, ky / unit); draw(c); c.finish(px); pw = c.w; ph = c.h; done = true; } };
@@ -605,7 +608,9 @@ std::string bc_made() { std::string o; static const int lim = std::getenv("MVP_F
 template <class F> static BcTex& picture(int n, const std::string& key, float unit, float x, float y, float w, float h, float kx, float ky, F make) {
     BcTex& t = s_tex[n]; const std::string k = key + "|" + std::to_string(kx) + "," + std::to_string(ky);
     if (static const bool log = std::getenv("MVP_BCLOG") != nullptr; log) { extern u64 g_gs_frame; static std::map<int, std::pair<u64, std::string>> last; static std::set<std::string> told; auto& l = last[n]; if (l.first == g_gs_frame + 1 && l.second != k && told.insert(std::to_string(n) + l.second.substr(0, 6) + k.substr(0, 6)).second) fprintf(stderr, "[bc] slot %d is asked for two pictures at once: %.60s / %.60s\n", n, l.second.c_str(), k.c_str()); l = {g_gs_frame + 1, k}; }      // (two that share a place throw each other out in every picture)
-    if (t.job && t.job->done) { s_made[n]++; if (t.id) gpu_tex_free(t.id); t.id = gpu_tex_create(t.job->px.data(), t.job->pw, t.job->ph); t.w = t.job->pw; t.h = t.job->ph; t.key = t.job->key; t.job.reset(); }
+    if (t.job && t.job->done) { s_made[n]++; if (t.id) gpu_tex_free(t.id); t.id = gpu_tex_create(t.job->px.data(), t.job->pw, t.job->ph); t.w = t.job->pw; t.h = t.job->ph; t.key = t.job->key;
+        if (n == 115 || n == 106) { static int said = 0; const std::vector<uint32_t>& q = t.job->px; size_t lit = 0; for (size_t i = 0; i < q.size(); i += 997) lit += (q[i] >> 24) > 0 && (q[i] & 0xffffff); if (said++ < 12) fprintf(stderr, "[art] %s: %d x %d, texture %u, %zu of %zu dots looked at have a colour\n", n == 115 ? "cover picture" : "field", t.w, t.h, t.id, lit, (q.size() + 996) / 997); }
+        t.job.reset(); }
     { static const auto t0 = std::chrono::steady_clock::now(); const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() + 1; const bool stale = t.id && t.key != k && ms - t.used > 400; t.used = ms; if (stale && !g_bc_wait) { gpu_tex_free(t.id); t.id = 0; } }       // what it showed the last time it was seen is long over: rather nothing for a moment
     t.now = t.id && t.key == k; if (t.now || t.job) return t;
     auto j = std::make_shared<BcJob>(); j->key = k; j->draw = make(); j->unit = unit; j->x = x; j->y = y; j->w = w; j->h = h; j->kx = kx; j->ky = ky; t.job = j;
@@ -734,6 +739,7 @@ static void pitch_help(BcCanvas& c, bool pick) {                   // 234 x 56: 
 static bool s_menu_left = false; void bc_side(bool left) { s_menu_left = left; }
 static void pitches(float a, bool card, float kx, float ky) {
     static struct { uint32_t from = 0, gone = 0, pick = 0; int chosen = -1; bool on = false; float conf = 0, energy = 0; BcGame g; } M; const BcGame& g = g_bc; const uint32_t now = g.clock; const BcShow& W = S11;
+    if (g_quick_menu) { M.on = false; M.from = 0; M.chosen = -1; return; }      // (they stood over the quick menu for a moment when it opened. Once it is closed they come in again)
     const bool on = W.from && now - W.seen <= 3 && !card && !g.replay && !g.paused && g.slots > 0; const uint32_t rgb = clear_of_dark(g.team[g.bottom ? 0 : 1].c1);
     if (g.replay || g.paused || g.between || g.phase < 4 || g.phase > 6 || g.outs > 2) { M.on = false; M.from = 0; M.chosen = -1; return; }                    // (gone at once, not faded: the game's clock may stand)
     if (on && !M.on && (M.chosen < 0 || now - M.pick > 40)) { M.on = true; M.from = now; M.chosen = -1; M.conf = M.energy = 0; } if (!on && M.on) { M.on = false; M.gone = now; } if (M.on) M.g = g;
@@ -769,12 +775,14 @@ static void pitches(float a, bool card, float kx, float ky) {
         const bool ask = G.ask; if (ask) put(H, place(3169 + (L1 ? 124 : 0)), y, 1, al); if (L1) put(Q, place(3169 - (ask ? 124 : 0)), y, 1, al);
     }
 }
-// The ticker, over everything else (gs.cpp draws it last): between the halves, or always. Then it comes up once, when the game begins, and from there on it stays where it is: through the
+// The break between two halves, by the game's own count: 9 from the last out on (its replay, who is due up), 10 and 2 its pages until the next half. With 3 the first man walks up to the plate, and the game's end is 11
+static bool in_break(const BcGame& g) { return g.phase == 9 || g.phase == 10 || g.phase == 2; }
+// The ticker, over everything else (gs.cpp draws it last): between the halves, or always. Between the halves it is gone with the cut to the first man of the next one (bc_frame), before his card is there. Always: it comes up once, when the game begins, and from there on it stays where it is: through the
 // breaks, the replays and the big pages; only the pause menu has one of its own in the same place
 static void tickerline(const std::vector<BcFeed>& feed, float up, float a, float kx, float ky, float floor); static double gate_ms();
 static void ticker_now(float kx, float ky) {
     static double last = 0; const double t = gate_ms(); const float d = (float)std::min(60., t - last); last = t; static std::vector<BcFeed> feed; static uint32_t match = 0; const BcGame& g = g_bc; const uint32_t now = g.clock; const int how = g_settings.ticker; if (g.match != match) { match = g.match; feed.clear(); } if (static uint32_t at = 0; !g.feed.empty() && (feed.empty() || now - at > 20)) { feed = g.feed; at = now; } if (g.paused) return;
-    const bool rest = g.half_at && now - g.half_at < 6000 && now - g.half_at > 20 && (g.phase < 4 || g.phase > 7), on = !feed.empty() && (how == 2 ? s_tick > 0 || g.phase >= 2 : how == 1 && rest && !g.replay); s_tick = g_bc_wait ? on : std::min(1.f, std::max(0.f, s_tick + (on ? d : -d) / 420)); if (s_tick > 0) tickerline(feed, s_tick, 1, kx, ky, 1080);
+    const bool on = !feed.empty() && (how == 2 ? s_tick > 0 || g.phase >= 2 : how == 1 && in_break(g) && !g.replay); s_tick = g_bc_wait ? on : std::min(1.f, std::max(0.f, s_tick + (on ? d : -d) / 420)); if (s_tick > 0) tickerline(feed, s_tick, 1, kx, ky, 1080);
 }
 static constexpr int TRACK_HIT = 280; static bool fh_running(uint32_t now) { const float f = (now - s_up.hr) / 2.f - 4; return f >= 0 && f < HR_END; }
 static constexpr int LINE_IN = 34, LINE_FOR = 420, LINE_CARD = 280, LINE_BACK = 210; static uint32_t s_hr_seen = 0;       // ticks: until the line score comes, how long it and the card after it stay
@@ -815,7 +823,9 @@ static void always(float a, float kx, float ky) {
     if (s_up.report.v <= 0 && due) s_up.shown = m;
     { static int shown = 0; shown = g.replay ? shown + 1 : 0; if (shown > 12) { s_up.bug.v = 0; s_up.track.v = 0; s_up.live.v = 0; } }      // in a replay nothing of it is left, whatever the game's clock does meanwhile (counted in pictures)
     if (g.paused) { s_up.bug.v = 0; s_up.track.v = 0; s_up.live.v = 0; }                                        // (under the pause menu there is nothing of it)
-    s_up.bug.go(now, s_up.on && !card && !g.replay && !g.paused, 10); s_up.report.go(now, due && s_up.shown.key == m.key && s_up.bug.v >= 1, 14); if (s_up.shown.key == m.key && s_up.report.v > 0) s_up.shown = m;
+    if (g_settings.quick_look) { extern void ql_warm(); ql_warm(); }
+    const bool aside = g_quick_menu && (g_quick_left || classic() || (s_quick_card && now - s_quick_card <= 6));      // (the card has the man's name just where the score bug is, and a menu on the left its title, and the long one of the Classic Presentation any menu's: that goes for as long)
+    s_up.bug.go(now, s_up.on && !card && !g.replay && !g.paused && !aside, 10); s_up.report.go(now, due && s_up.shown.key == m.key && s_up.bug.v >= 1, 14); if (s_up.shown.key == m.key && s_up.report.v > 0) s_up.shown = m;
     if (s_up.bug.v > 0) { if (classic()) cl_bug(a * s_up.bug.v, kx, ky); else score(a * s_up.bug.v, s_up.report.v, kx, ky); }
     {   // the pitch tracker, below on the left: from the first pitch at the plate until the picture cuts to the next man, new after every pitch; when the ball is hit it stays for the first seconds of the play
         // It comes after every pitch, whatever came of that: all it waits for is that this is known (g.track.known). It stays between the pitches; the last one of a man too, until the picture cuts to the next
@@ -925,6 +935,7 @@ static bool menu_ticker(float up, float a, float kx, float ky) {
 #include "bc_pause.inc"
 #include "pci_draw.inc"
 #include "scorebook.inc"
+#include "quick_look.inc"
 // In the menus of a dynasty: the same bar, over the line with the buttons, for as long as the game shows its own news there
 void bc_news(std::vector<BcFeed> n) { std::lock_guard<std::mutex> l(s_news_mx); s_news.swap(n); }
 void bc_menu_news(std::vector<BcFeed> n) { std::lock_guard<std::mutex> l(s_news_mx); s_menu_news.swap(n); }
@@ -934,7 +945,7 @@ static void news(float a, float kx, float ky) {
 }
 bool bc_wants() {
     std::lock_guard<std::mutex> l(s_mx); const BcGame& g = s_new; if (!g.on || s_face.empty()) return false; const uint32_t now = g.clock;
-    if (g.paused) return false; if (s_tick > 0 || (g_settings.ticker == 2 && g.phase >= 2)) return true;                                         // the pause menu has the screen
+    if (g.paused) return false; if (s_tick > 0 || (g_settings.ticker == 2 && g.phase >= 2) || (g_settings.ticker == 1 && in_break(g))) return true;                                         // the pause menu has the screen
     return s_up.on || (S[2].from && now - S[2].seen <= 3) || (g.hr_at && now - g.hr_at < (uint32_t)(2 * (HR_END + 250))) || (g.half_at && now - g.half_at < 6000) || g.ahead.at;
 }
 const std::vector<BcQuad>& bc_frame(int element, float a, float kx, float ky) {
@@ -944,7 +955,7 @@ const std::vector<BcQuad>& bc_frame(int element, float a, float kx, float ky) {
     if (element == 15) { { std::lock_guard<std::mutex> l(s_mx); if (s_fresh) { g_bc = s_new; s_fresh = false; } } s_q.clear(); s_late = false; if (g_bc.on) pause_screen(1, kx, ky); return s_q; }
     if (element == 10) { s_q.clear(); s_late = false; gate(kx, ky); if (s_gate_out && s_gate.n > 45) sb_spinner({1776, 892, 104, 104}, std::min(1.f, (s_gate.n - 45) / 20) * (s_gate.o < 0 ? 1 : std::max(0.f, 1 - s_gate.o / 6)), kx, ky, gate_ms()); return s_q; }
     if (element == 16) { s_q.clear(); s_late = false; if (!s_face.empty() && !sb_dyn_bar(a, kx, ky)) news(a, kx, ky); return s_q; }
-    { std::lock_guard<std::mutex> l(s_mx); if (s_fresh) { g_bc = s_new; s_fresh = false; } }
+    { std::lock_guard<std::mutex> l(s_mx); if (s_fresh) { g_bc = s_new; s_fresh = false; } } if (g_settings.ticker == 1 && !in_break(g_bc) && !g_bc.paused) s_tick = 0;      // (before the cards: they stand higher above a ticker)
     s_q.clear(); if (!g_bc.on || element < 0 || (element > 8 && !(element == 17 && classic())) || s_face.empty()) { if (!g_bc.on) s_up = {}; return s_q; }
     const float was = S[element].a; const int n = S[element].age(g_bc.clock, a); static struct { bool on = false; float a = 1; uint32_t at = 0; } LV[18]; auto& lv = LV[element]; if (n < 8 || a > was + .02f) lv = {false, 1, g_bc.clock}; else if (!lv.on && n > 40 && a < .985f && a < was - .0005f) lv = {true, 1, g_bc.clock};       // out: it fades, so it goes, all the way, by its own clock
     if (lv.on) { lv.a = std::max(0.f, lv.a - std::min(8u, g_bc.clock - lv.at) / 22.f); lv.at = g_bc.clock; } const float out = element >= 5 ? lv.a : n > 40 && a < was + .001f && a < 1 ? a : 1; if (element >= 5 && lv.on && lv.a <= 0) return s_q;

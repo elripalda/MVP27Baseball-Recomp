@@ -5,6 +5,7 @@
 // (C = destination alpha, destination alpha test) read a copy of the target instead, one primitive at a time.
 // Backends with framebuffer fetch (Metal on Apple GPUs) blend, mask and test in the shader instead.
 #include "gs_gpu.h"
+#include "quality_step.h"
 #include "crowd.h"
 #include "park_wall.h"
 #include "park_board.h"
@@ -13,10 +14,15 @@
 #include <map>
 #include <set>
 #include <atomic>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <algorithm>
+#include <cctype>
+#include "version.h"
 #include <vector>
 
 int g_gpu_api = GPU_API_GL;
@@ -96,18 +102,29 @@ static void prof_tick() {
 // a frame that took much longer than the ones around it gets a line of its own: what it was busy with
 static u64 s_tex_bytes_sent = 0;
 u64 g_disc_reads = 0;
-// Automatic quality: when the graphics card needs nearly all of the time a picture has, the supersampling goes one step down before pictures are missed. It goes up
-// again after twenty seconds with room to spare; both only where the camera cuts or a menu is open.
+// Automatic quality: when the graphics card needs nearly all of the time a picture has, the picture is drawn in the next size that should fit, before pictures are missed. It gets larger
+// again after twenty seconds with room to spare; both where the camera cuts or a menu is open. Is it bad and no cut comes for four seconds, then without one. quality_step.h
+int settings_last_step(), settings_native_step(), settings_size(bool, int, int*, int*); double settings_dots(int);
 static void quality_tick() {
-    static int n = 0, high = 0, low = 0; static bool fell[4]; static double last = 0, t0 = 0; static u64 f0 = 0; if (!g_settings.auto_quality || g_settings.aa != 3 && g_settings.aa != 5 || g_settings.internal_res) { g_res_step = 0; return; }
-    static int had[2] = {-1, 0}, want = 0; if (had[0] != g_settings.aa || had[1] != g_settings.resolution) { const bool first = had[0] < 0; had[0] = g_settings.aa; had[1] = g_settings.resolution; g_res_step = want = first ? g_settings.auto_step : 0; g_settings.auto_step = want; high = low = 0; std::fill(fell, fell + 4, false); }      // (what the last game found out counts from the first picture on)
-    extern bool gs_unseen(); if (want != g_res_step && gs_unseen()) { g_res_step = want; g_settings.auto_step = want; high = -2; }      // the picture gets its new size where the camera cuts or a menu is open: anywhere else it would be seen
-    if (++n < 60) return; n = 0; const double now = prof_ms(), ms = (g_gpu_load_ms - last) / 60, fps = (g_gs_frame - f0) * 1000.0 / std::max(1.0, now - t0); last = g_gpu_load_ms; t0 = now; f0 = g_gs_frame; const bool play = guest_w(0x857fe8) && !guest_w(0x857cb4);
-    if (!play) { if (!guest_w(0x857fe8)) high = 0; return; } if (ms > 13.6 || (ms > 12.2 && fps < 57 && fps > 20)) high++; else high = 0;
-    // room to spare for a good while: one step up again at the next cut (a step costs a third more at most). Not back to a step that was too much for the card in this session
-    if (ms < 9.2 && fps > 57) low++; else low = 0;
-    if (low >= 20 && g_res_step > 0 && want == g_res_step && !fell[g_res_step - 1]) { want = g_res_step - 1; low = 0; fprintf(stderr, "[quality] the graphics card needs only %.1f ms a picture: supersampling one step higher (%d) from the next cut on\n", ms, want); return; }
-    if (high >= 2 && g_res_step < 3 && want == g_res_step) { fell[g_res_step] = true; want = g_res_step + 1; high = low = 0; fprintf(stderr, "[quality] the graphics card needs %.1f ms a picture (%.0f fps): supersampling one step lower (%d) from the next cut on\n", ms, fps, want); }
+    static int n = 0; static QualityStep Q; static const bool rules = [&] {
+#if !defined(__APPLE__)
+        Q.pc();
+#endif
+        if (const char* e = std::getenv("MVP_QJUMP")) Q.jump = std::atof(e); if (const char* e = std::getenv("MVP_QUP")) Q.back = std::atof(e); return true; }(); (void)rules;
+    static double last = 0, t0 = 0, since = 0; static u64 f0 = 0; extern u64 g_frames_drawn; if (!g_settings.auto_quality || g_settings.internal_res) { g_res_step = 0; return; }
+    const int limit = settings_last_step(); static int had[2] = {-1, 0}; if (had[0] != g_settings.aa || had[1] != g_settings.resolution) { const bool first = had[0] < 0; had[0] = g_settings.aa; had[1] = g_settings.resolution; g_res_step = first ? std::min(g_settings.auto_step, limit) : 0; Q.fresh(g_res_step); g_settings.auto_step = Q.want; }      // (what the last game found out counts from the first picture on)
+    if (g_res_step > limit) { g_res_step = limit; Q.fresh(limit); g_settings.auto_step = limit; }      // (a smaller window)
+    extern bool gs_unseen(); const double now = prof_ms(); if (Q.want == g_res_step) since = now; else if (gs_unseen() || (Q.want > g_res_step && now - since > 4000)) { g_res_step = Q.want; g_settings.auto_step = Q.want; Q.changed(); }      // the picture gets its new size where the camera cuts or a menu is open: anywhere else it would be seen
+    if (++n < 60) return; n = 0; const double pictures = (double)std::max<u64>(1, g_frames_drawn - f0), ms = (g_gpu_load_ms - last) / pictures, fps = pictures * 1000.0 / std::max(1.0, now - t0); f0 = g_frames_drawn; last = g_gpu_load_ms; t0 = now;      // (for each picture that was drawn: with those left out counted too, the card looked less busy than it is)
+    const bool play = guest_w(0x857fe8) && !guest_w(0x857cb4); if (!play) { if (!guest_w(0x857fe8)) Q.bad = Q.poor = Q.easy = 0; return; }
+    const int step = g_res_step, go = Q.look_mac(step, limit, ms, fps, now / 1000, settings_dots, settings_fps_limit(),
+#if defined(__APPLE__)
+        limit);
+#else
+        settings_native_step());
+#endif
+    if (!go) return; int o0, o1; const int d0 = settings_size(true, step, &o0, nullptr), d1 = settings_size(true, Q.want, &o1, nullptr);
+    fprintf(stderr, "[quality] the graphics card needs %s%.1f ms a picture (%.0f fps): %d x %d instead of %d x %d (step %d of %d) from the next cut on\n", go < 0 ? "only " : "", ms, fps, o1 * 512, d1 * 448, o0 * 512, d0 * 448, Q.want, limit);
 }
 int host_core(); void gpu_hitch_tick() {
     quality_tick();
@@ -231,6 +248,9 @@ bool gpu_read_native(std::vector<u32>& col, std::vector<float>* depth) {
     ProfScope ps(s_t_read); s_n_read++;
     return s_be->read_native(col, depth);
 }
+bool gpu_read_native_late(std::vector<u32>& col) {
+    if (!s_be || !s_has_target) return false; gpu_flush(); ProfScope ps(s_t_read); if (!s_be->read_native_late(col)) return false; s_stat_reads++; s_n_read++; return true;
+}
 void gpu_write_native(const u32* col, const float* depth) {
     if (!s_be || !s_has_target) return;
     gpu_flush(); s_stat_writes++;
@@ -247,6 +267,20 @@ bool gpu_read(int x0, int y0, int w, int h, std::vector<u32>& out) {
     gpu_flush();
     ProfScope ps(s_t_read); s_n_read++;
     return s_be->read(x0, y0, w, h, out);
+}
+// How careful the drawing has to be with the driver. AMD's for Windows fell over in its own compiler at the first player in 3D (atio6axx.dll, a Radeon RX 6750 XT, 31 Dec 2026), so there it never gets the shader that
+// makes players rounder, nor the one that draws all shadows in one go. 0: everything, 1: without these two (the shadows one after the other), 2: no shadows on the players and no depth pass either.
+// 3: not OpenGL at all but Vulkan (frontend.cpp).
+// A crash inside a graphics driver is written down (gpu_crashed_in, from the crash handler) and the next start is one level more careful, until the card, its driver or the game's version changes. MVP_GENTLE=0..3: tests
+static const char* const GENTLE = "graphics_safe.txt"; static int s_gentle = 0;
+void gpu_crashed_in(const char* module) {
+    static const char* const D[] = {"atio", "atig", "amdxc", "nvogl", "ig9icd", "ig8icd", "ig11icd", "ig12icd", "ig75icd", "igxelp", "igxehp", "igc64", "libgallium", "opengl32sw"}; char m[64] = {}; for (int i = 0; i < 63 && module[i]; i++) m[i] = (char)std::tolower((unsigned char)module[i]);
+    bool driver = false; for (const char* d : D) driver = driver || std::strstr(m, d) == m; if (!driver || g_gpu_api != GPU_API_GL) return; extern std::string g_card, g_card_driver;
+    if (FILE* f = std::fopen(GENTLE, "w")) { std::fprintf(f, "%d\n%s | %s | " MVP_VERSION "\nThe graphics driver crashed (%s), so the game draws more carefully now. Delete this file to go back.\n", s_gentle + 1, g_card.c_str(), g_card_driver.c_str(), m); std::fclose(f); } std::fprintf(stderr, "[gpu] the graphics driver crashed: more careful from the next start on (%d)\n", s_gentle + 1);
+}
+bool gpu_avoid_gl() {                                      // before there is a window
+    if (const char* e = std::getenv("MVP_GENTLE")) return std::atoi(e) > 2; FILE* f = std::fopen(GENTLE, "r"); if (!f) return false; int n = 0; char l[400] = {}; const bool got = std::fscanf(f, "%d\n", &n) == 1 && std::fgets(l, sizeof l, f); std::fclose(f);
+    return got && n > 2 && std::strstr(l, " | " MVP_VERSION "\n");
 }
 static void shadows_prepare();
 // People have soft edges: at an outline what is behind shines through, so the rows are drawn from the farthest to the nearest
@@ -282,7 +316,7 @@ void gpu_park_camera(const float* rows) { if (s_cam_new) { s_cam_new = false; s_
 // camera gets a square of the shadow picture of his own, seen from the light.
 GpuShadows g_shadows;
 static void shadows_prepare() {
-    GpuShadows& g = g_shadows; g.pos.clear(); g.tiles = 0; if (!s_light_n || g_settings.light <= 0 && !std::getenv("MVP_LIT")) return;
+    GpuShadows& g = g_shadows; g.pos.clear(); g.tiles = 0; if (!s_light_n || s_gentle > 1 || g_settings.light <= 0 && !std::getenv("MVP_LIT")) return;
     const size_t n = s_verts.size() / GPU_VTX_FLOATS; float* const v = s_verts.data(); struct Man { double x = 0, y = 0, z = 0; int n = 0; float cx, cz, lo, hi, far; int tile; }; static std::vector<Man> men; men.clear(); static std::vector<std::pair<u32, u16>> who; who.clear(); int last = -1; const float* row = nullptr; int at = -1, lit_row = 0;
     for (size_t i = 0; i < n; i++) {
         float* d = v + i * GPU_VTX_FLOATS; const int li = (int)d[20]; if (li <= 0) continue; if (li != at) { at = li; lit_row = (li - 1) % GPU_LIGHTS; row = g_lights[lit_row]; }
@@ -560,6 +594,20 @@ int light_hour() { const float l = light_late(); return l < .55f ? 0 : l < 1.6f 
 float light_wet() { const float x = g_day_run; return !g_settings.time_passes || x < 0 ? .9f : std::clamp(.5f + x * .09f, .5f, 1.f); }
 std::atomic<int> g_sky_game{0};                          // the weather, likewise: 0 clear, 1 overcast, 2 fog, 3 rain
 int light_sky() { static const char* const f = std::getenv("MVP_SKY"); return f ? std::atoi(f) : !g_day_set && g_settings.weather < 4 ? g_settings.weather : g_sky_game.load(); }
+static int gentle_level() {
+    if (const char* e = std::getenv("MVP_GENTLE")) return std::clamp(std::atoi(e), 0, 2); const char* const v = (const char*)glGetString(0x1F00 /*VENDOR*/), * const r = (const char*)glGetString(GL_RENDERER), * const d = (const char*)glGetString(GL_VERSION); int level = 0; (void)v;
+#ifdef _WIN32
+    if ((v && (std::strstr(v, "ATI") || std::strstr(v, "AMD") || std::strstr(v, "Advanced Micro"))) || (r && (std::strstr(r, "Radeon") || std::strstr(r, "AMD")))) level = 1;
+#elif defined(__APPLE__)
+    level = 1;                                              // (Apple's OpenGL has such shaders only as an imitation on top of Metal)
+#endif
+    if (FILE* f = std::fopen(GENTLE, "r")) { int n = 0; char l[400] = {}; const bool got = std::fscanf(f, "%d\n", &n) == 1 && std::fgets(l, sizeof l, f); std::fclose(f); const std::string card = std::string(r ? r : "") + " | " + (d ? d : "") + " | " MVP_VERSION "\n"; if (got && card == l) level = std::max(level, std::clamp(n, 0, 2)); else std::remove(GENTLE); }      // (another card or another driver: from the beginning)
+    return level;
+}
+// the plain way for the shadows: one player's square after the other
+static const char* kShadeOneVS = R"(#version 330 core
+layout(location = 0) in vec3 a_p; uniform vec4 u_one; uniform vec3 u_sl, u_sx, u_sy; uniform vec2 u_sb;
+void main() { vec3 q = a_p - u_one.xyz; gl_Position = vec4(dot(q, u_sx) / u_sb.x, dot(q, u_sy) / u_sb.x, clamp(-dot(q, u_sl) / u_sb.y, -1.0, 1.0), 1.0); })";
 static const char* kShadeVS = R"(#version 330 core
 layout(location = 0) in vec3 a_p; uniform vec4 u_men[16]; uniform vec3 u_sl, u_sx, u_sy; uniform vec2 u_sb; out float gl_ClipDistance[4];
 void main() { vec4 m = u_men[gl_InstanceID]; vec3 q = a_p - m.xyz; vec2 a = vec2(dot(q, u_sx), dot(q, u_sy)) / u_sb.x; vec2 c = (vec2(gl_InstanceID % 4, gl_InstanceID / 4) + a * .5 + .5) / 4.0 * 2.0 - 1.0; gl_Position = vec4(c, clamp(-dot(q, u_sl) / u_sb.y, -1.0, 1.0), 1.0);
@@ -1056,17 +1104,38 @@ static GLuint compile(GLenum type, const char* src) {
     if (!ok) { char log[4096]; glGetShaderInfoLog(s, sizeof log, nullptr, log); fprintf(stderr, "[gpu] shader error: %s\n", log); return 0; }
     return s;
 }
+static bool s_making = false;                                             // this is the second start that only makes the programs (gpu_programs)
 static GLuint link_(const char* vs, const char* fs, const char* gs) {
     GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs), g = gs ? compile(0x8DD9 /*GEOMETRY_SHADER*/, gs) : 0;
     if (!v || !f || (gs && !g)) return 0;
     GLuint p = glCreateProgram();
-    glAttachShader(p, v); glAttachShader(p, f); if (g) glAttachShader(p, g); glLinkProgram(p);
+    glAttachShader(p, v); glAttachShader(p, f); if (g) glAttachShader(p, g); if (s_making) if (const auto hint = (void (*)(GLuint, GLenum, GLint))SDL_GL_GetProcAddress("glProgramParameteri")) hint(p, 0x8257 /*PROGRAM_BINARY_RETRIEVABLE_HINT*/, 1); glLinkProgram(p);
     GLint ok = 0; glGetProgramiv(p, GL_LINK_STATUS, &ok);
     if (!ok) { char log[4096]; glGetProgramInfoLog(p, sizeof log, nullptr, log); fprintf(stderr, "[gpu] link error: %s\n", log); return 0; }
     return p;
 }
-static GLuint link(const char* vs, const char* fs, const char* gs = nullptr) {      // (what a driver refuses once it is not asked for again: that would be tried with every picture)
-    static std::set<std::pair<const void*, const void*>> bad; const std::pair<const void*, const void*> k{vs, fs}; if (bad.count(k)) return 0; const GLuint p = link_(vs, fs, gs); if (!p) bad.insert(k); return p;
+// The finished programs, as this driver wrote them down (graphics_programs.bin, made by gpu_programs): good for this card, this driver and this build alone. What the driver doesn't take is made from its text
+static const char* const MADE = "graphics_programs.bin"; struct Made { u32 kind = 0; std::vector<char> code; }; static std::map<u64, Made> s_made; static std::vector<std::pair<u64, GLuint>> s_to_keep;
+static std::string made_for() { const char* const r = (const char*)glGetString(GL_RENDERER), * const d = (const char*)glGetString(GL_VERSION); return std::string(r ? r : "") + " | " + (d ? d : "") + " | " MVP_VERSION " " __DATE__ " " __TIME__ "\n"; }
+static u64 text_key(const char* vs, const char* fs, const char* gs) { u64 h = 1469598103934665603ull; for (const char* p : {vs, fs, gs ? gs : ""}) { for (; *p; p++) h = (h ^ (u8)*p) * 1099511628211ull; h = (h ^ 1) * 1099511628211ull; } return h; }
+static bool made_read(bool whole) {                                       // is there one that fits? whole: and take it into the memory
+    FILE* f = std::fopen(MADE, "rb"); if (!f) return false; char l[600] = {}; bool ok = std::fgets(l, sizeof l, f) && made_for() == l; u32 n = 0; ok = ok && std::fread(&n, 4, 1, f) == 1 && n && n < 64;
+    for (u32 i = 0; whole && ok && i < n; i++) { struct { u64 key; u32 kind, size; } h{}; Made m; ok = std::fread(&h, sizeof h, 1, f) == 1 && h.size && h.size < (64u << 20); if (!ok) break; m.kind = h.kind; m.code.resize(h.size); ok = std::fread(m.code.data(), 1, h.size, f) == h.size; if (ok) s_made[h.key] = std::move(m); }
+    std::fclose(f); return ok;
+}
+static bool made_write() {
+    const auto get = (void (*)(GLuint, GLsizei, GLsizei*, GLenum*, void*))SDL_GL_GetProcAddress("glGetProgramBinary"); if (!get) return false; const std::string tmp = std::string(MADE) + ".new"; FILE* f = std::fopen(tmp.c_str(), "wb"); if (!f) return false;
+    const std::string l = made_for(); const u32 n = (u32)s_to_keep.size(); bool ok = n && std::fwrite(l.data(), 1, l.size(), f) == l.size() && std::fwrite(&n, 4, 1, f) == 1;
+    for (auto& p : s_to_keep) { GLint len = 0; glGetProgramiv(p.second, 0x8741 /*PROGRAM_BINARY_LENGTH*/, &len); std::vector<char> b((size_t)std::max(len, 0)); GLsizei got = 0; GLenum kind = 0; if (len > 0) get(p.second, len, &got, &kind, b.data()); struct { u64 key; u32 kind, size; } h{p.first, (u32)kind, (u32)got}; ok = ok && got > 0 && std::fwrite(&h, sizeof h, 1, f) == 1 && std::fwrite(b.data(), 1, (size_t)got, f) == (size_t)got; }
+    ok = !std::fclose(f) && ok; std::remove(MADE); return ok && !std::rename(tmp.c_str(), MADE);
+}
+static GLuint made_take(u64 key) {
+    static bool read = false; if (!read) { read = true; made_read(true); } const auto i = s_made.find(key); if (i == s_made.end()) return 0; const Made m = std::move(i->second); s_made.erase(i);
+    const auto set = (void (*)(GLuint, GLenum, const void*, GLsizei))SDL_GL_GetProcAddress("glProgramBinary"); if (!set) return 0; const GLuint p = glCreateProgram(); set(p, m.kind, m.code.data(), (GLsizei)m.code.size());
+    GLint ok = 0; glGetProgramiv(p, GL_LINK_STATUS, &ok); while (glGetError() != GL_NO_ERROR) {} static int told = 0; if (!ok && !told++) rlog("gpu", "the driver does not take the finished programs"); return ok ? p : 0;
+}
+static GLuint link_prog(const char* vs, const char* fs, const char* gs = nullptr) {      // (what a driver refuses once it is not asked for again: that would be tried with every picture)
+    static std::set<std::pair<const void*, const void*>> bad; const std::pair<const void*, const void*> k{vs, fs}; if (bad.count(k)) return 0; const u64 key = text_key(vs, fs, gs); if (!s_making) if (const GLuint p = made_take(key)) return p; const GLuint p = link_(vs, fs, gs); if (!p) bad.insert(k); else if (s_making) s_to_keep.push_back({key, p}); return p;
 }
 static void tex_nearest(GLuint t) {
     glBindTexture(GL_TEXTURE_2D, t);
@@ -1076,6 +1145,25 @@ static void tex_nearest(GLuint t) {
 
 // Where a program keeps a number: asked for once. The driver of a graphics card has to stop its own thread to answer such a question, and there were seventy of them in every picture (name: always a literal)
 static GLint uloc(GLuint prog, const char* name) { static std::unordered_map<u64, GLint> known; const u64 k = (u64)(uintptr_t)name << 16 ^ prog; auto i = known.find(k); if (i != known.end()) return i->second; return known[k] = glGetUniformLocation(prog, name); }
+// Grass, dirt and the people in the stands are four large pictures (115 MB), and all of them were read, unpacked and given to the graphics card for the very first picture of the game: the title stood still for
+// up to a second. Now they are unpacked on the thread that reads the disc, and the card gets them in pieces behind the title, 4 MB with each picture of the game. (A recording that is played back has no
+// title, and a mod may have other pictures: read when they are needed, as before)
+bool png_load(const std::string&, std::vector<u32>&, int&, int&); struct Unpacked { std::vector<u32> px; int w = 0, h = 0, row = 0; GLuint t = 0; }; static std::map<std::string, Unpacked> s_unpacked; static std::mutex s_unpacked_mx;
+static bool picture_whole(Unpacked& u, int rows) {                          // some more rows of it. True: that was all
+    const int n = std::min(rows, u.h - u.row); if (!u.t) { glGenTextures(1, &u.t); glBindTexture(GL_TEXTURE_2D, u.t); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, u.w, u.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); } else glBindTexture(GL_TEXTURE_2D, u.t);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, u.row, u.w, n, GL_RGBA, GL_UNSIGNED_BYTE, u.px.data() + (size_t)u.row * u.w); u.row += n; if (u.row < u.h) return false; u.px = {}; glGenerateMipmap(GL_TEXTURE_2D); return true;
+}
+static int picture_get(const std::string& f, GLuint& t) {                   // the texture, bound, with smaller copies of itself. 0: not yet, 1: here it is, -1: there is none
+    extern u64 g_gs_frame; static u64 last = 0; std::lock_guard<std::mutex> l(s_unpacked_mx); auto i = s_unpacked.find(f);
+    if (i == s_unpacked.end()) { Unpacked u; if (!png_load(f, u.px, u.w, u.h)) return -1; picture_whole(u, u.h); t = u.t; return 1; }
+    Unpacked& u = i->second; const bool title = g_gs_frame < 400; if (title && (g_gs_frame < 30 || g_gs_frame == last)) return 0; last = g_gs_frame;
+    if (!picture_whole(u, title ? std::max(1, (1 << 20) / std::max(1, u.w)) : u.h)) return 0; t = u.t; s_unpacked.erase(i); return 1;
+}
+void gpu_pictures_ahead() {
+    extern std::string g_ground_dir; if (g_gpu_api != GPU_API_GL || g_ground_dir.empty() || std::getenv("MVP_OLDGROUND")) return; std::vector<std::thread> v;
+    for (const char* n : {"ground_grass.png", "ground_dirt.png", "crowd_mask.png", "crowd_form.png"}) { if (n[0] == 'c' && !crowd_on()) continue; v.emplace_back([f = g_ground_dir + n] { Unpacked u; if (!png_load(f, u.px, u.w, u.h)) return; std::lock_guard<std::mutex> l(s_unpacked_mx); s_unpacked[f] = std::move(u); }); }
+    for (auto& t : v) t.join();
+}
 struct GLBackend : GpuBackend {
     GLuint date_prog = 0, depth_prog = 0, nfbo = 0, ncol = 0, ndepth = 0, nw_alloc = 0, nh_alloc = 0;
     GLuint prog = 0, copy_prog = 0, vao = 0, vbo = 0, fbo = 0, col = 0, depth = 0, dst = 0, empty_tex = 0;
@@ -1099,20 +1187,20 @@ struct GLBackend : GpuBackend {
     bool init() {
         if (!gl::glCreateShader) return false;               // no GL loaded (SDL renderer fallback)
         {   GLint n = 0; glGetIntegerv(0x821D, &n); bool has = false; const char* (*name)(unsigned, unsigned) = (const char* (*)(unsigned, unsigned))SDL_GL_GetProcAddress("glGetStringi"); if (name) for (GLint i = 0; i < n; i++) { const char* e = name(0x1F03, (unsigned)i); has = has || (e && !std::strcmp(e, "GL_ARB_conservative_depth")); }
-            clip_control = (void (*)(unsigned, unsigned))SDL_GL_GetProcAddress("glClipControl"); early = has && clip_control && !std::getenv("MVP_NO_EARLYZ"); }
+            clip_control = (void (*)(unsigned, unsigned))SDL_GL_GetProcAddress("glClipControl"); early = has && clip_control && !std::getenv("MVP_NO_EARLYZ"); s_gentle = gentle_level(); if (s_gentle > 1) early = false; if (s_gentle) rlog("gpu", "careful with the driver (%d)", s_gentle); }
         std::string gvs = kGsVS, gfs = board_shader(wall_shader(crowd_shader(kGsFS))), ggs = kRoundGS;
         if (early) {
             gvs = swapped(gvs, "vec4(a_pos.xy, 0.0, 1.0)", "vec4(a_pos.xy, (a_pos.z + 16.0) / 4294967296.0, 1.0)"); ggs = swapped(ggs, "* 2.0 / u_scr.zw - 1.0, 0.0, 1.0);", "* 2.0 / u_scr.zw - 1.0, (s.z * back + 16.0) / 4294967296.0, 1.0);");
             gfs = swapped(gfs, "#version 330 core\n", "#version 330 core\n#extension GL_ARB_conservative_depth : enable\nlayout(depth_less) out float gl_FragDepth;\n");
-            z_prog = link(gvs.c_str(), "#version 330 core\n#extension GL_ARB_conservative_depth : enable\nlayout(depth_less) out float gl_FragDepth; noperspective in float v_z; void main() { gl_FragDepth = floor(max(0.0, v_z - 6.0 - v_z * 5e-7)) / 4294967296.0; }"); if (!z_prog) early = false;
+            z_prog = link_prog(gvs.c_str(), "#version 330 core\n#extension GL_ARB_conservative_depth : enable\nlayout(depth_less) out float gl_FragDepth; noperspective in float v_z; void main() { gl_FragDepth = floor(max(0.0, v_z - 6.0 - v_z * 5e-7)) / 4294967296.0; }"); if (!z_prog) early = false;
             if (!early) { gvs = kGsVS; gfs = board_shader(wall_shader(crowd_shader(kGsFS))); ggs = kRoundGS; }
         }
         if (const char* own = std::getenv("MVP_FS")) { if (FILE* f = fopen(own, "rb")) { gfs.clear(); char b[4096]; for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) gfs.append(b, n); fclose(f); } else if (FILE* o = fopen(own, "wb")) { fwrite(gfs.data(), 1, gfs.size(), o); fclose(o); } }      // tests: the big shader from this file (written there first if there is none), to try what a part of it costs
         rlog("gpu", "hidden parts %s", early ? "are left out early" : "are painted too");
-        prog = link(gvs.c_str(), gfs.c_str()); copy_prog = link(kCopyVS, kCopyFS); depth_prog = link(kCopyVS, kDepthFS); date_prog = link(kCopyVS, kDateFS);
+        prog = link_prog(gvs.c_str(), gfs.c_str()); copy_prog = link_prog(kCopyVS, kCopyFS); depth_prog = link_prog(kCopyVS, kDepthFS); date_prog = link_prog(kCopyVS, kDateFS);
         if (!prog || !copy_prog || !depth_prog || !date_prog) return false;
         std::string vs = gvs; for (size_t k = 0; (k = vs.find("v_", k)) != std::string::npos; k += 2) vs[k] = 'g';       // (its results go through the other shader first)
-        P[0].p = prog; P[1].p = link(vs.c_str(), gfs.c_str(), ggs.c_str());
+        P[0].p = prog; P[1].p = s_gentle ? 0 : link_prog(vs.c_str(), gfs.c_str(), ggs.c_str());
         for (int j = 0; j < 2; j++) if (P[j].p) { Prog& q = P[j]; for (int i = 0; i < U_COUNT; i++) q.u[i] = uloc(q.p, kUniNames[i]); static const char* const A[8] = {"u_lights", "u_scr", "u_look", "u_clock", "u_hour_", "u_shade", "u_round", "u_sky"}, * const C[5] = {"u_men", "u_sl", "u_sx", "u_sy", "u_sb"}; for (int i = 0; i < 8; i++) q.ul[i] = uloc(q.p, A[i]); for (int i = 0; i < 5; i++) q.um[i] = uloc(q.p, C[i]); glUseProgram(q.p); glUniform1i(uloc(q.p, "u_grass"), 4); glUniform1i(uloc(q.p, "u_dirt"), 5); glUniform1i(q.ul[5], 3); glUseProgram(0); }
         pick(0);
         glGenVertexArrays(1, &vao); glGenBuffers(1, &vbo);
@@ -1207,6 +1295,20 @@ struct GLBackend : GpuBackend {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return true;
     }
+    // Reading a picture back at once makes the processor wait until the graphics card has drawn all of it: 9 to 18 ms on a Radeon RX 7900 XT, in the scenes where the game uses its finished picture as a texture in every frame.
+    // Here the card copies it into a buffer when it gets there, and what is handed out is the copy from the picture before
+    struct Late { GLuint buf = 0; u64 frame = 0; int w = 0, h = 0; } late[2]; int late_n = 0;
+    bool read_native_late(std::vector<u32>& c) override {
+        static const int P = 0x88EB /*GL_PIXEL_PACK_BUFFER*/; static const auto map = (void* (*)(unsigned, std::ptrdiff_t, std::ptrdiff_t, unsigned))SDL_GL_GetProcAddress("glMapBufferRange"); static const auto unmap = (unsigned char (*)(unsigned))SDL_GL_GetProcAddress("glUnmapBuffer"); if (!map || !unmap) return false;
+        GLuint src = fbo; const std::ptrdiff_t n = (std::ptrdiff_t)nw * nh * 4;
+        if (scale > 1 || scx > 1) { native_fbo(); glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, nfbo); glBlitFramebuffer(0, 0, w, h, 0, 0, nw, nh, GL_COLOR_BUFFER_BIT, GL_NEAREST); src = nfbo; }
+        glBindFramebuffer(GL_FRAMEBUFFER, src); glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        Late& now = late[late_n]; late_n ^= 1; Late& old = late[late_n]; if (!now.buf) glGenBuffers(1, &now.buf);
+        glBindBuffer(P, now.buf); glBufferData(P, n, nullptr, 0x88E1 /*GL_STREAM_READ*/); glReadPixels(0, 0, nw, nh, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); now.frame = g_gs_frame; now.w = nw; now.h = nh; glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        bool ok = old.buf && old.frame < g_gs_frame && g_gs_frame - old.frame <= 3 && old.w == nw && old.h == nh;
+        if (ok) { glBindBuffer(P, old.buf); const void* p = map(P, 0, n, 1 /*GL_MAP_READ_BIT*/); ok = p != nullptr; if (p) { c.resize((size_t)nw * nh); std::memcpy(c.data(), p, (size_t)n); unmap(P); } }
+        glBindBuffer(P, 0); return ok;
+    }
     void write_native(const u32* c, const float* d) override {
         upload_target(c, nw, nh);
         if (!d) return;
@@ -1239,8 +1341,9 @@ struct GLBackend : GpuBackend {
         GLuint t; glGenTextures(1, &t);
         glBindTexture(GL_TEXTURE_2D, t);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        if (!small) while (glGetError() != GL_NO_ERROR) {}
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-        tex_nearest(t);
+        tex_nearest(t); if (!small) if (const GLenum e = glGetError(); e != GL_NO_ERROR) { static int said = 0; if (said++ < 20) fprintf(stderr, "[art] the graphics driver didn't take a picture of %d x %d (texture %u): error %x\n", tw, th, t, (unsigned)e); }
         glBindTexture(GL_TEXTURE_2D, 0); if (small) made[t] = {tw, th};
         return t;
     }
@@ -1251,7 +1354,7 @@ struct GLBackend : GpuBackend {
     float lamps_up(int qw, int qh) {                      // at night and in the evening: a small picture of the lamps alone; how strong they are, 0: none
         extern u64 g_gs_frame; int light_sky(), light_hour(); const float late = light_late(); const int hour = late > .3f ? std::max(1, light_hour()) : 0; if (hour == 0 || !g_settings.flares) return 0; const float* r = nullptr; for (int k = 0; k < s_cam_n && !r; k++) if (s_cams[k][GPU_PARK_MARK] == 1.f && std::fabs(s_cams[k][55]) > 1e-12f) r = s_cams[k];
         static float last[GPU_LIGHT_ROWS * 4]; static u64 at = 0; if (r) { std::memcpy(last, r, sizeof last); at = g_gs_frame; } else if (g_gs_frame - at > 2) return 0; r = last;
-        if (!lamp_prog) { lamp_prog = link(kCopyVS, kLampFS); glGenFramebuffers(1, &lamp_fbo); glGenTextures(1, &lamp_tex); glGenFramebuffers(1, &glow_fbo); glGenTextures(1, &glow_tex); } if (!lamp_prog) return 0; glActiveTexture(GL_TEXTURE0);
+        if (!lamp_prog) { lamp_prog = link_prog(kCopyVS, kLampFS); glGenFramebuffers(1, &lamp_fbo); glGenTextures(1, &lamp_tex); glGenFramebuffers(1, &glow_fbo); glGenTextures(1, &glow_tex); } if (!lamp_prog) return 0; glActiveTexture(GL_TEXTURE0);
         if (lamp_w != qw || lamp_h != qh) { glBindTexture(GL_TEXTURE_2D, lamp_tex); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, qw, qh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); glBindFramebuffer(GL_FRAMEBUFFER, lamp_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, lamp_tex, 0); glBindTexture(GL_TEXTURE_2D, glow_tex); glTexImage2D(GL_TEXTURE_2D, 0, 0x881A /*RGBA16F*/, qw, qh, 0, GL_RGBA, GL_FLOAT, nullptr); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); glBindFramebuffer(GL_FRAMEBUFFER, glow_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glow_tex, 0); lamp_w = qw; lamp_h = qh; }
         glBindFramebuffer(GL_FRAMEBUFFER, lamp_fbo); glViewport(0, 0, qw, qh); glUseProgram(lamp_prog); auto at_ = [&](const char* n) { return uloc(lamp_prog, n); }; glUniform1i(at_("u_tex"), 0); glUniform1i(at_("u_z"), 1); glUniform2f(at_("u_px"), 1.f / w, 1.f / h); glUniform2f(at_("u_win"), (float)w / scx, (float)h / scale); glUniform4fv(at_("u_wb"), 4, r + 44); { float q[8][4] = {}; const int n = board_planes(q); glUniform1i(at_("u_boards"), n); glUniform4fv(at_("u_board"), 8, q[0]); }
         glActiveTexture(GL_TEXTURE0 + 1); glBindTexture(GL_TEXTURE_2D, depth); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, dst); glBindVertexArray(vao); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); glBindTexture(GL_TEXTURE_2D, lamp_tex); glGenerateMipmap(GL_TEXTURE_2D);
@@ -1281,7 +1384,7 @@ struct GLBackend : GpuBackend {
         extern std::atomic<bool> g_ball_live; const bool here = bat || pitch, live = g_ball_live; if (here) lens_back = pitch; lens_now = photo ? 1.f : !here ? 0.f : std::clamp(lens_now + (live ? -.2f : .12f), 0.f, 1.f);      // only while somebody is at bat: a ball in play has everything in focus, whatever the camera does then
         static const bool lg = std::getenv("MVP_LITLOG") != nullptr; if (lg) fprintf(stderr, "[lens] camera %.0f %.0f %.0f looks %.2f, blur %.2f\n", e[0], e[1], e[2], d, lens_now); if (lens_now <= 0) return; if (std::getenv("MVP_BLUR")) lens_now = 1;
         { const float q = photo ? photo_d * 1.6f : lens_back ? 1300.f : 3000.f, p[4] = {e[0] + r[0] * q, e[1] + r[1] * q, e[2] + r[2] * q, 1}; float z = 0, v = 0; for (int i = 0; i < 4; i++) { z += r[(15 + 2) * 4 + i] * p[i]; v += r[(15 + 3) * 4 + i] * p[i]; } lens_z = v > 0 ? z / v / 4294967296.f : 0; }      // no dark seams where it is out of focus
-        if (!lens_prog) lens_prog = link(kCopyVS, kLensFS); if (!lens_prog) return; const int part = h > 2000 ? 3 : 2, hw = std::max(1, w / part), hh = std::max(1, h / part);
+        if (!lens_prog) lens_prog = link_prog(kCopyVS, kLensFS); if (!lens_prog) return; const int part = h > 2000 ? 3 : 2, hw = std::max(1, w / part), hh = std::max(1, h / part);
         if (half_w != hw || half_h != hh) for (int i = 0; i < 2; i++) { if (!half_tex[i]) { glGenTextures(1, &half_tex[i]); glGenFramebuffers(1, &half_fbo[i]); } glBindTexture(GL_TEXTURE_2D, half_tex[i]); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, hw, hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); glBindFramebuffer(GL_FRAMEBUFFER, half_fbo[i]); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, half_tex[i], 0); half_w = hw; half_h = hh; }
         glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDepthMask(0); glColorMask(1, 1, 1, 1); if (!light_fbo) { glGenFramebuffers(1, &light_fbo); glGenFramebuffers(1, &near_fbo); glGenTextures(1, &near_tex); }
         glActiveTexture(GL_TEXTURE0); glBindFramebuffer(GL_FRAMEBUFFER, light_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst, 0); glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, light_fbo); glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -1294,7 +1397,7 @@ struct GLBackend : GpuBackend {
     int ao_taps(int n) const { extern int g_out_lines; const float drawn = (float)w * h, seen = (float)g_out_lines * g_out_lines * 16 / 9; return seen > 0 && drawn > seen * 1.3f ? std::max(4, (int)std::lround(n * std::max(.4f, seen / drawn * 1.15f))) : n; }
     bool light(int look) override {
         if (fbo) lens();
-        if (!fbo || look < 1 || look > 4) return false; if (!light_prog) light_prog = link(kCopyVS, kLightFS); if (!light_prog) return false;
+        if (!fbo || look < 1 || look > 4) return false; if (!light_prog) light_prog = link_prog(kCopyVS, kLightFS); if (!light_prog) return false;
         if (!light_fbo) { glGenFramebuffers(1, &light_fbo); glGenFramebuffers(1, &near_fbo); glGenTextures(1, &near_tex); }
         const int qw = std::max(1, w / 4), qh = std::max(1, h / 4); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDepthMask(0); glColorMask(1, 1, 1, 1); glActiveTexture(GL_TEXTURE0);
         if (near_w != qw || near_h != qh) { glBindTexture(GL_TEXTURE_2D, near_tex); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, qw, qh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); near_w = qw; near_h = qh; glBindFramebuffer(GL_FRAMEBUFFER, near_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, near_tex, 0); }
@@ -1416,28 +1519,31 @@ struct GLBackend : GpuBackend {
         return 1;
     }
     // the pictures of the ground: read once, when the first ballpark is drawn
-    GLuint ground_tex[2] = {}; bool ground_asked = false;
+    GLuint ground_tex[2] = {}; int ground_at = 0; bool ground_asked = false;
     void ground_up(GLuint p) {
-        extern std::string g_ground_dir; bool png_load(const std::string&, std::vector<u32>&, int&, int&);
-        if (!ground_asked && !g_ground_dir.empty()) {
-            ground_asked = true; const char* const N[2] = {"ground_grass.png", "ground_dirt.png"}; std::vector<u32> px[2]; int w_[2], h_[2]; if (std::getenv("MVP_OLDGROUND") || !png_load(g_ground_dir + N[0], px[0], w_[0], h_[0]) || !png_load(g_ground_dir + N[1], px[1], w_[1], h_[1])) return;
-            glGenTextures(2, ground_tex); for (int i = 0; i < 2; i++) { glBindTexture(GL_TEXTURE_2D, ground_tex[i]); glPixelStorei(GL_UNPACK_ALIGNMENT, 4); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w_[i], h_[i], 0, GL_RGBA, GL_UNSIGNED_BYTE, px[i].data()); glGenerateMipmap(GL_TEXTURE_2D); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, 4.f); while (glGetError() != GL_NO_ERROR) {} }
+        extern std::string g_ground_dir; static const char* const N[2] = {"ground_grass.png", "ground_dirt.png"};
+        for (; !ground_asked && !g_ground_dir.empty(); ) {
+            const int i = ground_at, k = std::getenv("MVP_OLDGROUND") ? -1 : picture_get(g_ground_dir + N[i], ground_tex[i]); if (!k) break; if (k < 0) { ground_asked = true; break; } ground_at++; ground_asked = ground_at > 1;
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, 4.f); while (glGetError() != GL_NO_ERROR) {}
         }
         glUniform1i(uloc(p, "u_field"), std::clamp(g_settings.field_detail, 0, 2)); glUniform1i(uloc(p, "u_ground"), ground_tex[1] ? 1 : 0); if (!ground_tex[1]) return;
         for (int i = 0; i < 2; i++) { glActiveTexture(GL_TEXTURE0 + 4 + i); glBindTexture(GL_TEXTURE_2D, ground_tex[i]); } glActiveTexture(GL_TEXTURE0);
     }
     // the pictures of the people in the stands, the first time they are seen
-    GLuint fan_tex[2] = {}; bool fans_asked = false;
+    GLuint fan_tex[2] = {}; bool fans_asked = false; int fans_at = 0;
     void fans_up(GLuint p) {
-        if (!crowd_on()) return; extern std::string g_ground_dir; bool png_load(const std::string&, std::vector<u32>&, int&, int&);
-        if (!fans_asked) { fans_asked = true; static const char* const N[2] = {"crowd_mask.png", "crowd_form.png"}; glGenTextures(2, fan_tex);
-            for (int i = 0; i < 2; i++) { std::vector<u32> px; int w_ = 0, h_ = 0; if (!png_load(g_ground_dir + N[i], px, w_, h_)) continue; glBindTexture(GL_TEXTURE_2D, fan_tex[i]); glPixelStorei(GL_UNPACK_ALIGNMENT, 4); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w_, h_, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data()); glGenerateMipmap(GL_TEXTURE_2D); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); while (glGetError() != GL_NO_ERROR) {} } }
+        if (!crowd_on()) return; extern std::string g_ground_dir;
+        static const char* const N[2] = {"crowd_mask.png", "crowd_form.png"}; if (!fans_asked && !fan_tex[0]) glGenTextures(2, fan_tex);
+        while (!fans_asked) {
+            GLuint t = 0; const int k = picture_get(g_ground_dir + N[fans_at], t); if (!k) break; if (k > 0) { glDeleteTextures(1, &fan_tex[fans_at]); fan_tex[fans_at] = t; } fans_at++; fans_asked = fans_at > 1; if (k < 0) continue;
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); while (glGetError() != GL_NO_ERROR) {}
+        }
         glUniform4fv(uloc(p, "u_fan"), 8, crowd_look().v[0]); for (int i = 0; i < 2; i++) { glUniform1i(uloc(p, i ? "u_fanf" : "u_fanm"), 10 + i); glActiveTexture(GL_TEXTURE0 + 10 + i); glBindTexture(GL_TEXTURE_2D, fan_tex[i]); } glActiveTexture(GL_TEXTURE0);
     }
     int shade_side = 0; GLuint lights_tex = 0; GLint ul[8]; GLuint shade_prog = 0, shade_tex = 0, shade_fbo = 0, shade_vao = 0, shade_vbo = 0; GLint um[2][5];
     void shadows_draw() {                                  // (before the batch: leaves its own framebuffer bound)
         const GpuShadows& g = g_shadows; static const int SIDE[4] = {1024, 2048, 4096, 6144}; const int side = SIDE[std::clamp(g_settings.shadow_quality, 0, 3)]; if (!shade_prog) {
-            shade_prog = link(kShadeVS, kShadeFS); static const char* const N[5] = {"u_men", "u_sl", "u_sx", "u_sy", "u_sb"}; for (int k = 0; k < 5; k++) um[0][k] = uloc(shade_prog, N[k]);
+            shade_prog = link_prog(s_gentle ? kShadeOneVS : kShadeVS, kShadeFS); static const char* const N[5] = {"u_men", "u_sl", "u_sx", "u_sy", "u_sb"}; for (int k = 0; k < 5; k++) um[0][k] = uloc(shade_prog, N[k]);
             glGenTextures(1, &shade_tex); glBindTexture(GL_TEXTURE_2D, shade_tex); glTexImage2D(GL_TEXTURE_2D, 0, 0x81A6 /*DEPTH_COMPONENT24*/, side, side, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr); shade_side = side; glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, 0x884C /*COMPARE_MODE*/, 0x884E); glTexParameteri(GL_TEXTURE_2D, 0x884D, 0x0203 /*LEQUAL*/);
             glGenFramebuffers(1, &shade_fbo); glBindFramebuffer(GL_FRAMEBUFFER, shade_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, 0x8D00 /*DEPTH_ATTACHMENT*/, GL_TEXTURE_2D, shade_tex, 0); glDrawBuffer(GL_NONE); glReadBuffer(GL_NONE);
@@ -1446,8 +1552,14 @@ struct GLBackend : GpuBackend {
         if (shade_side != side && shade_tex) { shade_side = side; glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, shade_tex); glTexImage2D(GL_TEXTURE_2D, 0, 0x81A6, side, side, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr); }
         pick(0); auto put = [&](int w) { glUniform4fv(um[w][0], 16, g.c[0]); glUniform3f(um[w][1], g.L[0], g.L[1], g.L[2]); glUniform3f(um[w][2], g.X[0], g.X[1], g.X[2]); glUniform3f(um[w][3], g.Y[0], g.Y[1], g.Y[2]); glUniform2f(um[w][4], g.half, g.deep); };
         if (g.tiles && shade_prog) {
-            glBindFramebuffer(GL_FRAMEBUFFER, shade_fbo); glViewport(0, 0, side, side); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glDepthMask(1); glDepthFunc(GL_LESS); glClearDepth(1.0); glClear(GL_DEPTH_BUFFER_BIT); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE); for (int k = 0; k < 4; k++) glEnable(0x3000 + k);
-            glBindVertexArray(shade_vao); glBindBuffer(GL_ARRAY_BUFFER, shade_vbo); glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(g.pos.size() * 4), g.pos.data(), GL_STREAM_DRAW); glUseProgram(shade_prog); put(0); glDrawArraysInstanced(GL_TRIANGLES, 0, (GLsizei)(g.pos.size() / 3), g.tiles); for (int k = 0; k < 4; k++) glDisable(0x3000 + k);
+            glBindFramebuffer(GL_FRAMEBUFFER, shade_fbo); glViewport(0, 0, side, side); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glEnable(GL_DEPTH_TEST); glDepthMask(1); glDepthFunc(GL_LESS); glClearDepth(1.0); glClear(GL_DEPTH_BUFFER_BIT); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE); if (!s_gentle) for (int k = 0; k < 4; k++) glEnable(0x3000 + k);
+            glBindVertexArray(shade_vao); glBindBuffer(GL_ARRAY_BUFFER, shade_vbo); glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(g.pos.size() * 4), g.pos.data(), GL_STREAM_DRAW); glUseProgram(shade_prog);
+            if (!s_gentle) { put(0); glDrawArraysInstanced(GL_TRIANGLES, 0, (GLsizei)(g.pos.size() / 3), g.tiles); for (int k = 0; k < 4; k++) glDisable(0x3000 + k); }
+            else {
+                static const GLint one = uloc(shade_prog, "u_one"); const int q = side / 4; glUniform3f(um[0][1], g.L[0], g.L[1], g.L[2]); glUniform3f(um[0][2], g.X[0], g.X[1], g.X[2]); glUniform3f(um[0][3], g.Y[0], g.Y[1], g.Y[2]); glUniform2f(um[0][4], g.half, g.deep); glEnable(GL_SCISSOR_TEST);
+                for (int t = 0; t < g.tiles; t++) { glViewport(t % 4 * q, t / 4 * q, q, q); glScissor(t % 4 * q, t / 4 * q, q, q); glUniform4fv(one, 1, g.c[t]); glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(g.pos.size() / 3)); } glDisable(GL_SCISSOR_TEST);
+            }
+            { static bool first = true; if (first) { first = false; glFinish(); rlog("gpu", "the first shadows are drawn"); } }
         }
         for (int j = P[1].p ? 1 : 0; j >= 0; j--) { pick(j); glUseProgram(prog); put(1); glUniform1i(ul[5], 3); static const int TAPS[4] = {5, 8, 12, 24}; glUniform1i(uloc(prog, "u_soft"), TAPS[std::clamp(g_settings.shadow_quality, 0, 3)]); }
         glActiveTexture(GL_TEXTURE0 + 3); glBindTexture(GL_TEXTURE_2D, shade_tex); glActiveTexture(GL_TEXTURE0);
@@ -1479,6 +1591,12 @@ struct GLBackend : GpuBackend {
         }
         glUseProgram(prog); glColorMask(1, 1, 1, 1);
     }
+    bool men_seen = false;
+    void warm() {                                                         // a small triangle in each way the title is drawn: for some of them a driver makes its program anew (without mixing of colours: 3 seconds at the first picture). Not every way there is, that would take a minute
+        ground_asked = fans_asked = true; set_target(64, 64, 64, 64, 1, 1); std::vector<float> v(3 * GPU_VTX_FLOATS, 0.f); v[GPU_VTX_FLOATS] = v[2 * GPU_VTX_FLOATS + 1] = .1f;
+        static const struct { u8 tme, abe, zmsk; u32 test, alpha, fbmsk; } W[] = {{0, 0, 0, 0x30000, 0, 0}, {1, 1, 1, 0, 0x44, 0}, {1, 1, 0, 0x5010c, 0x8044, 0xff000000u}};
+        for (auto& q : W) { GpuBatch b; std::memset(&b, 0, sizeof b); b.mode = 2; b.count = 3; b.st.kind = 2; b.st.tme = q.tme; b.st.abe = q.abe; b.st.zmsk = q.zmsk; b.st.test = q.test; b.st.alpha = q.alpha; b.st.fbmsk = q.fbmsk; b.st.tex_w = b.st.tex_h = 1; b.st.hsx = b.st.hsy = 1; b.st.sx1 = b.st.sy1 = 63; execute(v.data(), 3, &b, 1); glFinish(); }
+    }
     void execute(const float* verts, size_t nverts, const GpuBatch* batches, size_t nb) override {
         shadows_draw(); glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glViewport(0, 0, w, h);
@@ -1495,7 +1613,8 @@ struct GLBackend : GpuBackend {
             const GpuBatch& b = batches[bi];
             const GpuState& st = b.st;
             if (early && bi >= scene) { size_t e = bi + 1; while (e < nb && !bound(batches[e].st)) e++; if (!g_test_null) depth_first(batches + bi, e - bi, verts); scene = e; }
-            const GLenum mode = kModes[b.mode];
+            const GLenum mode = kModes[b.mode]; const bool man = !men_seen && b.mode == 2 && b.count && std::fabs(verts[(size_t)b.first * GPU_VTX_FLOATS + 20]) > 2047.5f;
+            struct Men { Men(bool& s, bool m, int c) : seen(s), man(m), how(c) {} ~Men() { if (man) { seen = true; glFinish(); rlog("gpu", "the first players are drawn%s", how ? " (rounder)" : ""); } } bool& seen; bool man; int how; } men(men_seen, man, P[1].p != 0);      // (in the log of a crash: did the driver get past this?)
             if (const int want = P[1].p && b.mode == 2 && b.count && verts[(size_t)b.first * GPU_VTX_FLOATS + 20] > 2047.5f ? 1 : 0; want != cur) { pick(want); glUseProgram(prog); }
             if (s_gt.split) { const float li = b.count ? verts[(size_t)b.first * GPU_VTX_FLOATS + 20] : 0; const int what = li > .5f ? 3 : li < -.5f ? 4 : 5; if (s_gt.open != what) { gpu_time(-1); gpu_time(what); } }
             apply_uniforms(st); static const bool number = std::getenv("MVP_LIT") && std::atoi(std::getenv("MVP_LIT")) == 13; if (number) glUniform1i(uloc(prog, "u_no"), (int)bi);
@@ -1506,7 +1625,8 @@ struct GLBackend : GpuBackend {
                 set_1i(U_HW, hw ? 1 : 0);
                 if (hw) {
                     const auto known = mipped.insert({st.tex, -1}); if (known.second) {
-                        glGenerateMipmap(GL_TEXTURE_2D);
+                        const bool large = (size_t)st.tex_w * st.tex_h > (1u << 20); if (large) while (glGetError() != GL_NO_ERROR) {}
+                        glGenerateMipmap(GL_TEXTURE_2D); if (large) if (const GLenum e = glGetError(); e != GL_NO_ERROR) { static int said = 0; if (said++ < 20) fprintf(stderr, "[art] no smaller copies of texture %u (%d x %d): error %x\n", (unsigned)st.tex, (int)st.tex_w, (int)st.tex_h, (unsigned)e); }
                         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
                         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                         if (aniso > 1.0f) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, aniso);
@@ -1596,10 +1716,38 @@ GpuBackend* gpu_backend_gl() {
     if (!n->init()) { delete n; return nullptr; }
     return b = n;
 }
+// The first start with a new version or a new driver: the driver turns the big programs into its own code, which takes 10 to 20 seconds even on a fast PC (after that it remembers them, by the program's file). That
+// happened on the thread that draws, when the game asked for its first picture, and the title stood still all that time. Now this program is started a second time from Play Ball on, without a window, and has the
+// driver make them while the intro runs and the disc is read (gpu_programs); the renderer takes them from a file. Not on a thread of the game: the driver then held up the window for three seconds.
+// If it can't be started everything goes as before. MVP_AHEAD=0: not, for tests
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+static HANDLE s_ahead = nullptr; static u64 s_ahead_t = 0; bool gpu_first_start() { return s_ahead_t != 0; }      // (a few seconds are left for the first picture even so: the title says what it is, until the game has its own)
+void gpu_prepare() {
+    if (g_gpu_api != GPU_API_GL || s_be || s_ahead || (std::getenv("MVP_AHEAD") && std::getenv("MVP_AHEAD")[0] == '0') || made_read(false)) return;
+    std::wstring me(32768, L'\0'); const DWORD n = GetModuleFileNameW(nullptr, &me[0], (DWORD)me.size()); if (!n || n >= me.size()) return; me.resize(n); std::wstring line = L"\"" + me + L"\" --gpu-programs";
+    STARTUPINFOW si{}; si.cb = sizeof si; PROCESS_INFORMATION pi{}; if (!CreateProcessW(me.c_str(), &line[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return;
+    CloseHandle(pi.hThread); s_ahead = pi.hProcess; s_ahead_t = host_time_ns();
+}
+bool gpu_preparing() {                                                    // (waited for 45 seconds at the most. It goes on by itself then, and the next start has them)
+    if (!s_ahead) return false; const bool done = WaitForSingleObject(s_ahead, 0) != WAIT_TIMEOUT; const double t = (host_time_ns() - s_ahead_t) / 1e9; if (!done && t < 45) return true; DWORD c = 1; if (done) GetExitCodeProcess(s_ahead, &c);
+    rlog("gpu", "the programs for the graphics card: %s, %.1f s", !c ? "ready" : "not ready", t); CloseHandle(s_ahead); s_ahead = nullptr; return false;
+}
 #else
-GpuBackend* gpu_backend_gl() { return nullptr; }
+void gpu_prepare() {} bool gpu_preparing() { return false; } bool gpu_first_start() { return false; }
 #endif
-#if !defined(__APPLE__) || !defined(MVP_SDL)
+int gpu_programs() {                                                      // that second start: 0 when they are made
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO)) return 2; SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_Window* const w = SDL_CreateWindow("MVP 27", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN); extern bool gl_load(void* (*)(const char*)); if (!w || !SDL_GL_CreateContext(w) || !gl_load(SDL_GL_GetProcAddress)) return 3;
+    extern std::string g_card, g_card_driver; g_card = (const char*)glGetString(GL_RENDERER); g_card_driver = (const char*)glGetString(GL_VERSION); g_gpu_api = GPU_API_GL;      // (should the driver crash here, that is written down, and the game itself draws more carefully at once)
+    s_making = true; auto* b = new GLBackend(); if (!b->init()) return 4; b->warm(); return made_write() ? 0 : 5;
+}
+#else
+GpuBackend* gpu_backend_gl() { return nullptr; } void gpu_pictures_ahead() {} void gpu_prepare() {} bool gpu_preparing() { return false; } bool gpu_first_start() { return false; } int gpu_programs() { return 1; }
+#endif
+#if !defined(MVP_METAL)
 GpuBackend* gpu_backend_metal() { return nullptr; }
 #endif
 #if !defined(MVP_VULKAN)

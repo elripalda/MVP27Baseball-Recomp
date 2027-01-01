@@ -1,3 +1,5 @@
+#include "opt_rows.h"
+std::atomic<int> g_pause_row{-1}; std::atomic<unsigned> g_pause_dim{0}; extern std::atomic<bool> g_pause_video;      // the game's line that is lit; whether ours is shown instead of it (frontend_opts.inc)
 // ---------------------------------------------------------------- the pause screen ("Scorebook") and the BottomLine, both as Ripalda has drawn them. Numbers: pixels of a 4K picture
 // The game's own pause menu goes on working underneath; its layout only has marks in it: the menu is there (12), its page with the numbers is there (13), row r is lit (32 + r) or can't be chosen (40 + r)
 static struct { uint64_t menu = 0, info = 0; uint64_t lit[8] = {}, dim[8] = {}; } s_pm; static double s_ptest = -1, s_pclose = -1; static int s_ptest_row = 0;
@@ -18,7 +20,7 @@ bool bc_pause(uint64_t frame) {                                          // once
     const double t = gate_ms(); const bool on = s_pm.menu && frame - s_pm.menu <= 2;
     if (on) {
         if (!s_pp.open) { s_pp.open = true; if (s_pp.t1 < 0 || t - s_pp.t1 > PAUSE_OUT) { s_pp.t0 = frame - sb_seen_frame() < 40 ? t - 470 : t; s_pp.moved = 0; s_pp.bar = -1; s_pp.from = 0; }      /* (back from one of its pages: it lies there already, the game is not seen in between) */ else { s_pp.from = pause_down(t); s_pp.back = t; } s_pp.t1 = -1; }
-        int r = -1; s_pp.dim = 0; for (int i = 0; i < 8; i++) { if (s_pm.lit[i] && frame - s_pm.lit[i] <= 2) r = i; if (s_pm.dim[i] && frame - s_pm.dim[i] <= 2) s_pp.dim |= 1u << i; } if (r >= 0 && r != s_pp.row) { s_pp.before = s_pp.row; s_pp.row = r; s_pp.moved = t; }
+        int r = -1; s_pp.dim = 0; for (int i = 0; i < 8; i++) { if (s_pm.lit[i] && frame - s_pm.lit[i] <= 2) r = i; if (s_pm.dim[i] && frame - s_pm.dim[i] <= 2) s_pp.dim |= 1u << i; } g_pause_dim = s_pp.dim; if (r >= 0) g_pause_row = r; if (r >= 0 && r != s_pp.row) { s_pp.before = s_pp.row; s_pp.row = r; s_pp.moved = t; }
         s_pp.full = true;
     } else if (s_pp.open) { s_pp.from = pause_down(t); s_pp.open = false; s_pp.t1 = t; }
     g_pause_root = s_pp.open && t - s_pp.t0 > 200 && frame - s_asked > 3;
@@ -26,10 +28,13 @@ bool bc_pause(uint64_t frame) {                                          // once
     if (s_pp.open && t - s_pp.t0 > 460 && t - s_pp.back > 240) g_covered = frame;
     return !s_face.empty();
 }
+static constexpr int PM_ROWS = 9; static constexpr float PM_H = 928.f / PM_ROWS;      // the lines of the pause menu, and how high one is (4K)
+static int pm_place(int game) { return game + (game > PAUSE_VIDEO_AFTER); } static int pm_word(int place) { return place <= PAUSE_VIDEO_AFTER ? place : place == PAUSE_VIDEO_AFTER + 1 ? 8 : place - 1; }      // where a line of the game stands; which words stand at a place
 static const uint32_t PINK = 0x253b36, CREAM = 0xf4efe4, PYEL = 0xf9da43, PBLK = 0x1d1f1e;
 static const BcTex& still(int slot, const char* name, int w, int h, float kx, float ky) { return picture(slot, name, 2, 0, 0, (float)w, (float)h, kx, ky, [&] { return [=](BcCanvas& c) { c.image(kit(("p" + std::string(name)).c_str()), 0, 0, (float)w, (float)h); }; }); }
-static const BcTex& book(float kx, float ky) { return picture(62, "book", 2, 428, 372, 3052, 1490, kx, ky, [&] { return [=](BcCanvas& c) { c.image(kit("ppaper"), 428, 372, 3052, 1490); c.image(kit("plines"), 448, 392, 3012, 1442); for (int i = 1; i < 8; i++) c.rect(532, 826.f + 116 * i - 2, 1056, 2, PINK, .28f); c.image(kit("pmenu"), 532, 826, 1056, 928); }; }); }
-static const BcTex& litmenu(float kx, float ky) { return picture(63, "lit", 2, 532, 826, 1056, 928, kx, ky, [&] { return [=](BcCanvas& c) { c.rect(532, 826, 1056, 928, PINK); c.image(kit("pmenulit"), 532, 826, 1056, 928); }; }); }
+static const BcTex& book(float kx, float ky) { return picture(62, "book", 2, 428, 372, 3052, 1490, kx, ky, [&] { return [=](BcCanvas& c) { c.image(kit("ppaper"), 428, 372, 3052, 1490); c.image(kit("plines"), 448, 392, 3012, 1442); for (int i = 1; i < PM_ROWS; i++) c.rect(532, 826.f + PM_H * i - 2, 1056, 2, PINK, .28f); }; }); }
+// its words, dark and light: the game's eight lines as Ripalda has drawn them, 116 high, and below them ours. On the page nine lines stand closer together (PM_H), each is taken from there by itself
+static const BcTex& menuwords(bool lit, float kx, float ky) { return picture(lit ? 63 : 5411, lit ? "lit" : "dark", 2, 532, 826, 1056, 1044, kx, ky, [&] { return [=](BcCanvas& c) { c.image(kit(lit ? "pmenulit" : "pmenu"), 532, 826, 1056, 928); static const BcFont F = {"poppins-800", 57, 1, 0, 0}; BcFont f = F; f.rgb = lit ? CREAM : PBLK; c.text(f, 620, 826 + 928 + 58 + 20, "VIDEO SETTINGS"); }; }); }
 static std::string short_name(const std::string& first, const std::string& last) { return upper(first.empty() ? last : first.substr(0, 1) + ". " + last); }
 static std::string short_row(const BcRow& r) { const size_t k = r.name.find(' '); return upper(k == std::string::npos ? r.last : r.name.substr(0, 1) + ". " + r.last); }
 static void fitted(BcCanvas& c, BcFont f, float x, float y, float w, const std::string& s) { f = fit(f, s, w); c.text(f, x, y, s); }
@@ -65,9 +70,11 @@ static void pause_screen(float a, float kx, float ky) {
     {   snprintf(k, sizeof k, "%d %x %d %d %d %d %x %d %d %d", A.id, A.c1, A.runs, A.hits, A.errors, B.id, B.c1, B.runs, B.hits, B.errors); const float e = line(560);
         piece(picture(69, k, 2, 532, 556, 1056, 220, kx, ky, [&] { return [=](BcCanvas& c) { static const BcFont N = {"poppins-800", 55, 1, 0, 0}, R = {"poppins-800", 57, 1, 0, PBLK}, H = {"poppins-600", 57, 1, 0, PBLK}; for (int i = 0; i < 2; i++) { const BcTeam& t = g.team[i]; const float y = 629.6f + 108 * i; put_logo(c, logo_of(t.id), 614, y - 20, 104, 86, 1); BcFont F = N; F.rgb = on_paper(t.c1); fitted(c, F, 692, y, 470, upper(t.school)); c.centre(R, 1244, y, std::to_string(t.runs)); c.centre(H, 1380, y, t.hits < 0 ? "-" : std::to_string(t.hits)); c.centre(H, 1516, y, t.errors < 0 ? "-" : std::to_string(t.errors)); } }; }), 266, 278 + py, kx, ky, pa * e, 0, 0, e, 1); }
     // the menu: the dark bar glides from one row to the next, and what it covers is light
-    {   if (s_pp.bar < 0) s_pp.bar = (float)s_pp.row; s_pp.bar += (s_pp.row - s_pp.bar) * (1 - std::exp(-dt / 48)); if (std::fabs(s_pp.row - s_pp.bar) < .004f) s_pp.bar = (float)s_pp.row; const BcTex& L = litmenu(kx, ky); const float e = out3((t - 520) / 320), v0 = s_pp.bar / 8, v1 = v0 + 112 / 928.f; const float press = 0;
-        for (int i = 0; i < 8; i++) if (r0 >= 1 && s_pp.dim >> i & 1) box(solid_(59, 0xe6e0d0), 610 / 2.f, (826 + 116 * i + 8) / 2.f + py, 480, 48, pa * .62f);       // (what can't be chosen now)
-        if (L.id && t > 520) { s_q.push_back({L.id, L.w, L.h, 266, (826 + 928 * v0) / 2 + py + press, 528 * e, 56, 0, v0, e, v1, pa}); const float nudge = 3 * std::sin(idle * 5) * (s_pp.row == s_pp.bar), x = 567 / 2.f + nudge; piece(picture(58 + 30, "ptr", 2, 0, 0, 28, 36, kx, ky, [&] { return [=](BcCanvas& c) { c.poly({3, 3, 25, 18, 3, 33}, PYEL); }; }), x, (826 + 116 * s_pp.bar + 38) / 2 + py, kx, ky, pa * e); } }
+    {   const int at = g_pause_video ? PAUSE_VIDEO_AFTER + 1 : pm_place(s_pp.row); if (s_pp.bar < 0) s_pp.bar = (float)at; s_pp.bar += (at - s_pp.bar) * (1 - std::exp(-dt / 48)); if (std::fabs(at - s_pp.bar) < .004f) s_pp.bar = (float)at; const BcTex &L = menuwords(true, kx, ky), &D = menuwords(false, kx, ky); const float e = out3((t - 520) / 320);
+        const float cut = (116 - PM_H) / 2;                           // (of a line's 116 the middle is taken)
+        auto words = [&](const BcTex& W, int i, float y0, float y1, float u1, float al) { const float top = PM_H * i, b0 = std::max(y0, top), b1 = std::min(y1, top + PM_H), v = 116.f * pm_word(i) + cut; if (W.id && b1 > b0 && u1 > 0) s_q.push_back({W.id, W.w, W.h, 266, (826 + b0) / 2 + py, 528 * u1, (b1 - b0) / 2, 0, (v + b0 - top) / 1044, u1, (v + b1 - top) / 1044, al}); };
+        if (t > 200) for (int i = 0; i < PM_ROWS; i++) { const int w = pm_word(i); words(D, i, 0, 928, 1, pa * (w < 8 && s_pp.dim >> w & 1 ? .38f : 1)); }       // (what can't be chosen now is pale)
+        const float b0 = PM_H * s_pp.bar, b1 = b0 + PM_H - 4; if (t > 520) { box(solid_(5412, PINK), 266, (826 + b0) / 2 + py, 528 * e, (b1 - b0) / 2, pa); for (int i = 0; i < PM_ROWS; i++) words(L, i, b0, b1, e, pa); const float nudge = 3 * std::sin(idle * 5) * (at == s_pp.bar), x = 567 / 2.f + nudge; piece(picture(58 + 30, "ptr", 2, 0, 0, 28, 36, kx, ky, [&] { return [=](BcCanvas& c) { c.poly({3, 3, 25, 18, 3, 33}, PYEL); }; }), x, (826 + b0 + PM_H / 2 - 20) / 2 + py, kx, ky, pa * e); } }
     // the right page fills line by line
     const float R = turn > .96f ? (turn - .96f) / .04f : 0; if (R > 0 && t > 700) {
         for (int i = 0; i < 2; i++) {
@@ -88,4 +95,4 @@ static void pause_screen(float a, float kx, float ky) {
 }
 void bc_pause_test(double t, double closing, int row, bool full, unsigned dim) { s_ptest = t; s_pclose = closing; s_ptest_row = row; s_pp.full = full; s_pp.dim = dim; s_pp.bar = (float)row; }
 // its pictures, long before somebody presses START
-static void pause_warm(float kx, float ky) { still(60, "clay", 3840, 2160, kx, ky); still(61, "header", 3052, 270, kx, ky); book(kx, ky); litmenu(kx, ky); still(64, "helmet", 984, 1146, kx, ky); still(65, "ball1", 488, 536, kx, ky); still(66, "ball2", 336, 536, kx, ky); }
+static void pause_warm(float kx, float ky) { still(60, "clay", 3840, 2160, kx, ky); still(61, "header", 3052, 270, kx, ky); book(kx, ky); menuwords(true, kx, ky); menuwords(false, kx, ky); still(64, "helmet", 984, 1146, kx, ky); still(65, "ball1", 488, 536, kx, ky); still(66, "ball2", 336, 536, kx, ky); }

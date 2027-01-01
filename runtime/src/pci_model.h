@@ -72,6 +72,6 @@ PciOut pci_swing(const PciShape& s, const PciMan& m, int type, int strikes, floa
 // ---- the reticle's movement. In halves of the strike zone from its middle: x towards first base, y up
 static const float PCI_REACH_X = 1.33f, PCI_REACH_Y = 1.30f;            // how far it goes, the same with every setting
 struct PciStick { int mode = 0, sens = 50, sens_x = 50, sens_y = 50, dead = 8, curve = 1, smooth = 10; };      // the player's settings (settings.h, pci_...)
-void pci_move(float& x, float& y, float ax, float ay, float sx, float sy, bool keys, float dt, const PciStick& s);      // ax ay: where it starts from; sx sy: the stick, -1 to 1, + right and up; keys: a keyboard, all or nothing; dt: seconds since the last time
+void pci_move(float& x, float& y, float ax, float ay, float sx, float sy, bool keys, float dt, const PciStick& s, float ox = 0, float oy = 0);      // ox oy: so far beside it (pci.cpp, a place that was just set with L3). ax ay: where it starts from; sx sy: the stick, -1 to 1, + right and up; keys: a keyboard, all or nothing; dt: seconds since the last time
 float pci_speed(float exit, float launch);                             // the speed the game is given for it. Its air is thin: a ball at 100 mph and 30 degrees flies 443 ft in it and 395 in the real one, so a high ball starts slower and comes down where it should
 float pci_ideal(float side);                                          // what an inside or outside pitch adds to the best moment, ms

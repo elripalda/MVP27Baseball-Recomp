@@ -1,5 +1,6 @@
 // What the broadcast graphics (broadcast.cpp) show, read from the game once a frame. The names in capitals are those of the game's own layouts whose
 // functions showed where a number comes from (tools: the recompiled f_0025....).
+#include "school_names.h"
 #include "broadcast.h"
 #include "ee_ops.h"
 #include "ee_runtime.h"
@@ -29,9 +30,22 @@ static u8 rb(u32 a) { return a >= 0x100000 && a < EE_RAM_SIZE ? ee_rd<u8>(a) : 0
 static std::string wide(u32 a, int most = 40) { std::string s; for (int i = 0; i < most; i++) { const u32 c = ee_rd<u16>(a + 2 * i); if (!c) break; if (c > 31 && c < 256) s += (char)c; } return s; }
 static std::string narrow(u32 a, int most = 32) { std::string s; for (int i = 0; i < most; i++) { const u8 c = ee_rd<u8>(a + i); if (!c) break; if (c > 31) s += (char)c; } return s; }
 static u32 call(EEContext* c, void (*f)(EEContext*), std::initializer_list<u32> a) { int i = 4; for (u32 v : a) c->r[i++].SD[0] = (s32)v; LINK(31, 0x26e7f0); f(c); return c->r[2].UW[0]; }
+// Schools that go by another name than the one in the game's data (school_names.h). The game has one list of all schools in its memory, from the mod, from the disc or from a dynasty that was saved; menus, schedules and the
+// graphics of a game take the name from there. So it is put right there, as soon as a list has come in (checked at every vsync): saves and the mod stay as they are. What a school is known by inside is its number
+static bool school_rename(u32 at, int room) {      // at: a name of 16-bit letters with room for so many
+    const SchoolName* k = school_find(wide(at, room), false); if (!k) return false; const int n = std::min(room - 1, (int)std::strlen(k->now)); for (int i = 0; i < room; i++) ee_wr<u16>(at + 2 * i, i < n ? (u8)k->now[i] : 0);
+    if (k->code && !ee_rd<u16>(at + 2 * room)) for (int i = 0, m = (int)std::strlen(k->code); i < 8; i++) ee_wr<u16>(at + 2 * (room + i), i < m ? (u8)k->code[i] : 0); return true;      // (the code stands right behind the name)
+}
+static void school_names_tick() {
+    static u32 was[3] = {}; static u32 rest = 0; const u32 li = rd(0x19d864), SIZE = li >> 16 == 0x2409 && (li & 0xffff) >= 728 && (li & 0xffff) < 2048 ? li & 0xffff : 728, db = rd(0x857e70), D = ok(db) ? rd(db + 48) : 0, n = ok(D) ? rd(D + 4) : 0, base = ok(D) ? rd(D) : 0;
+    if (!ok(base) || n < 2 || n > 511 || base + SIZE * n >= EE_RAM_SIZE) { was[0] = 0; return; }
+    static std::vector<u32> mine; if (was[0] == base && was[1] == n && ++rest % 30) { for (u32 i : mine) school_rename(base + SIZE * i + 8, 24); return; }      // (at every vsync only where there was one; all of them twice a second: another list may have come to the same place)
+    was[0] = base; was[1] = n; for (u32 i = 1; i < n; i++) if (const u32 q = base + SIZE * i; school_rename(q + 8, 24)) { if (std::find(mine.begin(), mine.end(), i) == mine.end()) mine.push_back(i); fprintf(stderr, "[names] school %u is called %s\n", i, wide(q + 8, 24).c_str()); }
+}
 static void team(BcTeam& t, u32 T, u32 info) {
     if (!ok(T)) return;
     const int id = (rd(T + 0x158) >> 1) & 0x1ff;
+    school_rename(T + 4220, 24);      // (a game that was saved in the middle has its own copy)
     if (id != t.id || t.school.empty()) { t.id = id; t.school = wide(T + 4220, 24); t.abbr = wide(T + 4268, 8); t.nick = wide(T + 4324, 24); }
     u32 a, b; if (gs_team_colors(id, a, b)) { t.c1 = a; t.c2 = b; }
     t.runs = 0; for (int i = 0; i < 128; i++) t.runs += rb(T + 356 + i);
@@ -156,13 +170,13 @@ static int region_of(const std::string& school) {         // where the school is
         {4, "Texas"}, {4, "TCU"}, {4, "Baylor"}, {4, "Rice"}, {4, "Houston"}, {4, "Dallas"}, {4, "Lamar"}, {4, "Sam Houston"}, {4, "Stephen F"}, {4, "Abilene"}, {4, "Tarleton"}, {4, "UTSA"}, {4, "UTRGV"}, {4, "Incarnate"}, {4, "Prairie View"}, {4, "Oklahoma"}, {4, "Oral Roberts"}, {4, "Kansas"}, {4, "Wichita"}, {4, "Tulsa"},
         {5, "Ohio"}, {5, "Michigan"}, {5, "Indiana"}, {5, "Purdue"}, {5, "Illinois"}, {5, "Iowa"}, {5, "Minnesota"}, {5, "Nebraska"}, {5, "Northwestern"}, {5, "Notre Dame"}, {5, "Creighton"}, {5, "Omaha"}, {5, "Dakota"}, {5, "Missouri"}, {5, "Saint Louis"}, {5, "Bradley"}, {5, "Evansville"}, {5, "Valparaiso"}, {5, "Butler"}, {5, "Ball State"}, {5, "Toledo"}, {5, "Akron"}, {5, "Kent"}, {5, "Bowling Green"}, {5, "Miami (O"}, {5, "Miami, O"}, {5, "Cincinnati"}, {5, "Dayton"}, {5, "Xavier"}, {5, "Wright State"}, {5, "Youngstown"}, {5, "Oakland"}, {5, "Milwaukee"}, {5, "UIC"}, {5, "St. Thomas"}, {5, "SIU"}, {5, "Lindenwood"},
         {6, "Boston"}, {6, "UMass"}, {6, "Massachusetts"}, {6, "Harvard"}, {6, "Yale"}, {6, "Brown"}, {6, "Dartmouth"}, {6, "Cornell"}, {6, "Columbia"}, {6, "Princeton"}, {6, "Penn"}, {6, "Connecticut"}, {6, "UConn"}, {6, "Rhode Island"}, {6, "Bryant"}, {6, "Maine"}, {6, "Merrimack"}, {6, "Holy Cross"}, {6, "Northeastern"}, {6, "Hofstra"}, {6, "Stony Brook"}, {6, "St. John's"}, {6, "Fordham"}, {6, "Manhattan"}, {6, "Iona"}, {6, "Siena"}, {6, "Marist"}, {6, "Canisius"}, {6, "Niagara"}, {6, "Binghamton"}, {6, "Albany"}, {6, "Army"}, {6, "Navy"}, {6, "Rutgers"}, {6, "Seton Hall"}, {6, "Rider"}, {6, "Monmouth"}, {6, "NJIT"}, {6, "Fairfield"}, {6, "Quinnipiac"}, {6, "Sacred Heart"}, {6, "Central Conn"}, {6, "Villanova"}, {6, "Temple"}, {6, "La Salle"}, {6, "Saint Joseph"}, {6, "Lehigh"}, {6, "Lafayette"}, {6, "Bucknell"}, {6, "Delaware"}, {6, "Maryland"}, {6, "UMBC"}, {6, "Towson"}, {6, "Pittsburgh"}, {6, "West Virginia"}, {6, "St. Bonaventure"}, {6, "Wagner"}, {6, "LIU"}, {6, "Georgetown"}, {6, "George Washington"}, {6, "George Mason"}};
-    std::string s = school; for (char& k : s) k = (char)std::tolower((unsigned char)k); for (const R& t : T) { std::string n = t.n; for (char& k : n) k = (char)std::tolower((unsigned char)k); const size_t i = s.find(n); if (i != std::string::npos && (i == 0 || s[i - 1] == ' ')) { if (t.r == 2 && s.find("carolina") != std::string::npos) continue; if (t.r == 4 && s.find("rice") != 0 && n == "rice") continue; return t.r; } } return 0;
+    std::string s = school_was(school); for (char& k : s) k = (char)std::tolower((unsigned char)k); for (const R& t : T) { std::string n = t.n; for (char& k : n) k = (char)std::tolower((unsigned char)k); const size_t i = s.find(n); if (i != std::string::npos && (i == 0 || s[i - 1] == ' ')) { if (t.r == 2 && s.find("carolina") != std::string::npos) continue; if (t.r == 4 && s.find("rice") != 0 && n == "rice") continue; return t.r; } } return 0;
 }
 int light_hour(); int light_sky(); static void game_day(EEContext* c, const std::string& home, bool first) {
     extern std::atomic<int> g_hour_game, g_sky_game; extern std::atomic<bool> g_day_set; static std::mt19937 rng((unsigned)std::time(nullptr)); auto roll = [&](int n) { return (int)(rng() % (unsigned)n); };
     int mode = 0; { const EEContext keep = *c; c->r[29].UD[0] = c->r[29].UW[0] - 1024; const u64 sp = c->r[29].UD[0]; f_001e12c8(c); c->r[4].UD[0] = c->r[2].UD[0]; c->r[29].UD[0] = sp; f_001e16d0(c); mode = (int)c->r[2].UW[0]; *c = keep; }
     static bool page = false; static int chosen = -1, when = -1; if (first) { page = g_day_page.exchange(false); chosen = page ? g_sky_pick.load() : -1; when = page ? g_hour_pick.load() : -1; g_sky_pick = -1; g_hour_pick = -1; } const u32 minutes = rd(rd(rd(rd(0x857fe8) + 4) + 12) + 0xa0); const int region = region_of(home), pick = chosen;
-    static const int hours[10] = {0, 0, 0, 0, 1, 1, 1, 2, 2, 2}; g_hour_game = when > 0 ? when - 1 : when == 0 ? hours[roll(10)] : page && minutes >= 60 && minutes < 1440 ? (minutes < 990 ? 0 : minutes < 1130 ? 1 : 2) : hours[roll(10)];
+    static const int hours[10] = {0, 0, 0, 0, 1, 1, 1, 2, 2, 2}; g_hour_game = when > 0 ? when - 1 : when == 0 ? hours[roll(10)] : minutes >= 60 && minutes < 1440 ? (minutes < 990 ? 0 : minutes < 1130 ? 1 : 2) : hours[roll(10)];
     // of a hundred games in spring: overcast, fog, rain; the others are clear
     static const int odds[8][3] = {{18, 4, 14}, {9, 0, 2}, {18, 10, 2}, {34, 5, 18}, {18, 3, 10}, {26, 4, 14}, {27, 6, 14}, {18, 2, 7}}; const int* o = odds[region]; const int w = roll(100); int sky = w < o[0] ? 1 : w < o[0] + o[1] ? 2 : w < o[0] + o[1] + o[2] ? 3 : 0; if (sky == 2 && g_hour_game == 0 && region != 2) sky = 1;      // (fog in full daylight belongs to the coast)
     if (pick > 0) sky = pick - 1; g_sky_game = sky; g_day_set = page || g_dyn_game || mode == 1; if (s_log || std::getenv("MVP_DAYLOG")) std::fprintf(stderr, "[bc] the day: mode %d, %s (region %d), first pitch %u, page %d, weather chosen %d: hour %d, sky %d; with the settings: hour %d, sky %d\n", mode, home.c_str(), region, minutes, page, pick, g_hour_game.load(), sky, light_hour(), light_sky());
@@ -171,6 +185,8 @@ bool bc_game_on() { return s_phase != 0; }
 bool bc_in_play() { return (s_phase == 6 || s_phase == 7) && s_hit && s_hit >= s_thrown; }      // hit, not only thrown back
 u64 kernel_vblank_count(); u64 g_title_at = 0; bool g_title_is = false;                                        // the title, or the note before it, waits for START since this vsync
 void bc_layout(const char* name) { if (!std::strcmp(name, "PRESSSTART") || !std::strcmp(name, "ADVANCE")) g_title_at = kernel_vblank_count(), g_title_is = name[0] == 'P'; const u32 now = ee_rd<u32>(0x858af4); extern u64 g_gs_frame; if (s_log) fprintf(stderr, "[bc] tick %u: layout %s (frame %llu)\n", now, name, (unsigned long long)g_gs_frame); 
+    // the quick menus (the bullpen, the dugout, both line-ups) lie over the picture while their button is held: from here to the next layout that comes on, which is "BACK" when he lets go
+    { extern std::atomic<bool> g_quick_menu, g_quick_left; static bool was = false; if (const bool on = !std::strncmp(name, "QUICKMENU", 9), left = !std::strcmp(name, "QUICKMENULEFT"); on != was) { was = on; dt_post([on, left] { g_quick_left = left; g_quick_menu = on; }); } }
     // the ways from one picture to the next: over the start of a game, into a replay and out of it
     if (!*name) s_bare = now; else if (!std::strcmp(name, "START")) s_held = false; if (s_between && now - s_between > 40 && s_between != 1) { extern void gs_curtain(); gs_curtain(); s_between = 1; if (s_log) fprintf(stderr, "[bc] tick %u: the curtain\n", now); }      // the break is over: the picture goes through black into the next half
     if (!std::strncmp(name, "REPLAYENTER", 11)) s_rep_in = now; else if (!std::strncmp(name, "REPLAYEXIT", 10)) s_rep_out = now;
@@ -286,6 +302,7 @@ static void wire_season(std::vector<BcFeed>& out) {                     // what 
     static Wire W; static std::string mine; const int d = season_today(); const WireBook& K = wire_book(); if (!d || K.all.size() < 9) return; const int zone = wire_zone(s_my_zone, d), at = s_day_over ? hm(2310) : hm(1000); if (!W.ready || W.day != d || W.zone != zone) wire_make(W, K, d, 0, zone, false); wire_pages(W, out, at);
 }
 void bc_menu_news(std::vector<BcFeed> n); void bc_menu_tick() {
+    school_names_tick();
     extern bool gs_in_menus(); static Wire W; static u32 n = 0; if (!s_phase) s_et = -1; if (s_phase || ++n % 300 != 60 || !gs_in_menus()) return; const WireBook& K = wire_book(); if (K.all.size() < 9) return;
     int minute, zone; const int day = pc_day(minute, zone); if (!W.ready || W.day != day) wire_make(W, K, day, 0, zone, true); std::vector<BcFeed> v; wire_pages(W, v, minute); bc_menu_news(std::move(v));      // (by the clock on the wall)
 }
@@ -296,7 +313,7 @@ void bc_menu_news(std::vector<BcFeed> n); void bc_menu_tick() {
 // The word over a school's own pages: the game's short name, but for those that say TECH, a nickname or the letters of another school
 static std::string own_code(const std::string& name, const std::string& code) {
     static const std::map<std::string, std::string> K = {{"Georgia Tech", "GA TECH"}, {"Louisiana Tech", "LA TECH"}, {"Texas Tech", "TTU"}, {"Alabama", "ALA"}, {"Arkansas", "ARK"}, {"Gonzaga", "GONZ"}, {"Cal Poly", "CAL POLY"}, {"Texas A&M", "TAMU"}, {"Ole Miss", "OLE MISS"}, {"South Carolina", "SC"}, {"Presbyterian", "PC"}, {"Santa Clara", "SCU"}, {"Connecticut", "UCONN"}, {"The Citadel", "CITADEL"}};
-    const auto i = K.find(name); return i == K.end() ? code : i->second;
+    const auto i = K.find(school_was(name)); return i == K.end() ? code : i->second;
 }
 static void season_news(EEContext* c, std::vector<BcFeed>& out, bool all, const std::string& a, const std::string& b) {      // a, b: only if these two play each other today
     const u32 li = rd(0x19d864), SIZE = li >> 16 == 0x2409 && (li & 0xffff) >= 728 && (li & 0xffff) < 2048 ? li & 0xffff : 728, db = rd(0x857e70), D = ok(db) ? rd(db + 48) : 0, n = ok(D) ? rd(D + 4) : 0, base = ok(D) ? rd(D) : 0; if (!ok(base) || n < 2 || n > 511) return;

@@ -53,6 +53,11 @@ public:
     virtual void set_ui_image(int id, const u32* rgba, int w, int h) { (void)id; (void)rgba; (void)w; (void)h; }
     // draws one window frame: game picture into dst (drawable pixels), then the UI
     virtual void frame(int draw_w, int draw_h, const DstRect& dst, const PostParams& pp, const UiBatch& ui) = 0;
+    // with late_swap frame() only draws, and swap() puts it into the window
+    virtual bool can_late_swap() const { return false; }
+    virtual void swap() {}
+    virtual bool holds_up(bool vsync) const { return vsync; }               // does frame() wait for the screen in our own menus
+    bool late_swap = false;
     // pictures of the graphics card (gpu_tex_create) over the game's, on 1920 x 1080 of it: what has to move at the window's own pace while the game draws fewer pictures (the boards between two scenes)
     virtual bool can_over() const { return false; }
     std::vector<BcQuad> over;

@@ -80,17 +80,17 @@ static void badge(float cx, float cy, float r, int state, float a) {            
 // ---- step 1: the disc
 static void draw_setup_disc(float a) {
     panel(LX, PY0, LW, PH, a); panel(RX, PY0, RW, PH, a);
-    const float x = LX + 40, w = LW - 80; const int st = s_launch_ok ? 1 : s_launch_iso.empty() ? 0 : 2; float y = PY0 + 44;
+    const float x = LX + 40, w = LW - 80; const int st = s_launch_ok ? 1 : s_launch_iso.empty() ? 0 : 2; float y = PY0 + 44; const bool modded = st == 2 && s_launch_msg.find("has a mod on it") != std::string::npos;
     badge(x + 36, y + 36, 36, st, a);
-    type(x + 98, y + 18, caps(st == 1 ? "Disc Checked" : st == 2 ? "This Disc Can't Be Used" : "Choose Your Game Disc"), 50, with_alpha(C_CREAM, a), FONT_HEAVY);
-    type(x + 98, y + 60, st == 1 ? "MVP 07 NCAA Baseball (USA), ready to play" : st == 2 ? "See what is wrong below, then choose another image" : "Pick the .iso or .chd, or drop it onto this window", 29, with_alpha(C_GREY, a), FONT_SEMI); y += 112;
+    type(x + 98, y + 18, caps(st == 1 ? "Disc Checked" : st == 2 ? (modded ? "Wrong ISO: This One Is Modded" : "This Disc Can't Be Used") : "Choose Your Game Disc"), 50, with_alpha(C_CREAM, a), FONT_HEAVY);
+    type(x + 98, y + 60, st == 1 ? "MVP 07 NCAA Baseball (USA), ready to play" : st == 2 ? (modded ? "Choose the original MVP 07 NCAA Baseball ISO instead" : "See what is wrong below, then choose another image") : "Pick the .iso or .chd, or drop it onto this window", 29, with_alpha(C_GREY, a), FONT_SEMI); y += 112;
     if (!s_launch_iso.empty()) {                                                           // the file, its end if it is long
         std::string p = s_launch_iso; while (p.size() > 8 && wide(p, 27, FONT_SEMI) > w - 48) { size_t c = 4; while (c < p.size() && ((unsigned char)p[c] & 0xc0) == 0x80) c++; p = "\xE2\x80\xA6" + p.substr(c); }
         box(x, y, w, 56, with_alpha(rgba(30, 27, 25, 28), a)); type(x + 24, y + 28, p, 27, with_alpha(C_CREAM, a), FONT_SEMI); y += 78;
     }
     if (st == 2 && !s_launch_msg.empty()) { const float h = 34.0f * ui_wrap(s_launch_msg, (w - 48) * S, 29 * S, FONT_SEMI).size(); box(x, y, 6, h + 20, with_alpha(C_MAROON, a)); block(x + 24, y + 10, w - 48, s_launch_msg, 29, 34, with_alpha(C_CREAM, a), FONT_SEMI); y += h + 42; }
-    box(x, y, 6, 178, with_alpha(C_GOLD, a)); type(x + 24, y + 22, "USA Version Only", 36, with_alpha(C_CREAM, a), FONT_BOLD); type(x + w, y + 22, "NTSC-U  SLUS-21582", 20, with_alpha(C_GOLD, a), FONT_LABEL, 2, .8f);
-    block(x + 24, y + 48, w - 48, "The game's code was recompiled from that one disc. Discs from other countries and changed images won't start. "
+    box(x, y, 6, 178, with_alpha(C_GOLD, a)); type(x + 24, y + 22, "The Original Disc, USA Version", 36, with_alpha(C_CREAM, a), FONT_BOLD); type(x + w, y + 22, "NTSC-U  SLUS-21582", 20, with_alpha(C_GOLD, a), FONT_LABEL, 2, .8f);
+    block(x + 24, y + 48, w - 48, "Use the original MVP 07 NCAA Baseball disc, not the College Baseball 27 ISO. The mod is already in this game. "
           "You need a full copy of your own disc: .iso, .chd, .cso or .zso. It stays where it is; College Baseball 27 is made from it in the game folder (2.3 GB).", 28, 34, with_alpha(C_CREAM, .85f * a), FONT_SEMI, 4);
     setup_rows(setup_buttons(), a);
     static const char* const how[][2] = {{"Windows", "Put the disc in a DVD drive and use ImgBurn (Create image file from disc), or any tool that saves an .iso."},

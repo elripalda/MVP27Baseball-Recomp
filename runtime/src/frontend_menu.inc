@@ -37,7 +37,7 @@ static std::string value_text(const Item& it) {
 }
 
 // ---- keys and buttons: solid white, the sign cut out in ink
-enum { H_OK, H_BACK, H_RESET, H_SIDES, H_TABS };
+enum { H_OK, H_BACK, H_RESET, H_SIDES, H_TABS, H_PAGE };
 static const float KEY = 26;                                   // their height in the footer
 static float keycap_width(const std::string& k, float h = KEY) { return k[0] == '<' || k[0] == '^' ? h : std::max(h, wide(k, h * .60f, FONT_HEAVY, .4f) + h * .55f); }
 static void keycap(float x, float cy, const std::string& k, float a, float h = KEY, u32 c = rgba(248, 245, 233), u32 ink = D_INK) {          // "<" ">" "^" "v": an arrow
@@ -48,10 +48,10 @@ static void keycap(float x, float cy, const std::string& k, float a, float h = K
     shape(n, x + (w - q) / 2, cy - q / 2, q, q, with_alpha(ink, a), [&](UiMask& m) { static const std::vector<float> A[4] = {{.12f, .5f, .8f, .06f, .8f, .94f}, {.88f, .5f, .2f, .06f, .2f, .94f}, {.5f, .12f, .94f, .8f, .06f, .8f}, {.5f, .88f, .94f, .2f, .06f, .2f}}; m.poly(A[d], (float)m.w); });
 }
 static float hint(float x, float cy, int what, const std::string& label, int nav, float a) {              // returns where the next one starts
-    const float x0 = x; const int ic = what == H_OK ? IC_CROSS : what == H_BACK ? g_settings.menu_back ? IC_TRIANGLE : IC_CIRCLE : what == H_RESET ? IC_SQUARE : IC_DPAD_LR;
+    const float x0 = x; const int ic = what == H_OK ? IC_CROSS : what == H_BACK ? g_settings.menu_back ? IC_TRIANGLE : IC_CIRCLE : what == H_RESET ? IC_SQUARE : what == H_PAGE ? IC_TRIANGLE : IC_DPAD_LR;
     if (pics()) { icon(ic, x, cy, KEY, with_alpha(rgba(255, 255, 255), a)); x += icon_width(ic, KEY); }
     else if (what == H_SIDES) { keycap(x, cy, "<", a); keycap(x + KEY + 5, cy, ">", a); x += 2 * KEY + 5; }
-    else { const char* k = what == H_OK ? "Enter" : what == H_BACK ? "Esc" : "Del"; keycap(x, cy, k, a); x += keycap_width(k); }
+    else { const char* k = what == H_OK ? "Enter" : what == H_BACK ? "Esc" : what == H_PAGE ? "R" : "Del"; keycap(x, cy, k, a); x += keycap_width(k); }
     x += 8; x += type(x, cy, label, 22.5f, with_alpha(D_CREAM, a), FONT_BOLD);
     if (nav >= 0) hit(x0 - 8, 1003, x - x0 + 16, 77, HIT_NAV, nav);
     return x + 32;
@@ -79,7 +79,7 @@ static void panel(float x, float y, float w, float h, float a) { const float k =
 static void header(const std::string& title, const std::string& sub, float a) {        // the title board, which drops in from above
     const float q = std::min(1.f, open_s() / .42f) - 1, dy = -170 * (1 - (1 + 2.2f * q * q * q + 1.2f * q * q));
     if (!sb_pic(SB_LONG, 223, 45.5f + dy, a)) box(232, 54 + dy, 1564, 114, with_alpha(rgba(45, 58, 54), a));
-    type(263, 93 + dy, caps(title), 69, with_alpha(D_CREAM, a), FONT_COLLEGE, 0, .4f, 1000); type(265, 144 + dy, s_launcher ? "LAUNCHER" : "GAME PAUSED", 28, with_alpha(rgba(224, 223, 213), a), FONT_BOLD, 0, 1.2f); if (!sub.empty()) type(1760, 113 + dy, caps(sub), 35, with_alpha(D_CREAM, a), FONT_BOLD, 2, .3f);
+    type(263, 93 + dy, caps(title), 69, with_alpha(D_CREAM, a), FONT_COLLEGE, 0, .4f, 1000); type(265, 144 + dy, s_launcher ? "LAUNCHER" : s_from == FROM_OPTIONS ? "OPTIONS" : "GAME PAUSED", 28, with_alpha(rgba(224, 223, 213), a), FONT_BOLD, 0, 1.2f); if (!sub.empty()) type(1760, 113 + dy, caps(sub), 35, with_alpha(D_CREAM, a), FONT_BOLD, 2, .3f);
 }
 // ---- the first page: the logo and the rows of the menu
 enum { R_PLAY, R_DIV, R_SETTINGS, R_CONTROLS, R_SAVES, R_MODS, R_DISC, R_ABOUT, R_SHOT, R_QUIT };
@@ -177,7 +177,7 @@ static void draw_item(const Item& it, int i, float y, bool sel, float a) {
     if (it.type == IT_BIND) { draw_bind(it, i, y, sel, a); return; }
     const float d = live ? a : .42f * a; const u32 c = with_alpha(sel ? C_INK : it.type == IT_INFO && !it.look ? C_GREY : C_CREAM, d);
     const float room = it.type == IT_BUTTON ? LW - 180 : it.type == IT_INFO ? it.keys.empty() ? 330 : 470 : LW - SLOT - 150; const float w = type(LX + 28, cy, caps(it.label), 36, c, FONT_HEAVY, 0, 0, room);
-    if (it.restart) { const float tw = wide("NEXT START", 15, FONT_LABEL, .6f) + 20, x = LX + 28 + w + 18; box(x, cy - 14, tw, 28, with_alpha(sel ? C_INK : D_PINE, a)); type(x + 10, cy, "NEXT START", 15, with_alpha(sel ? C_GOLD : D_CREAM, a), FONT_LABEL, 0, .6f); }
+    if (it.restart) { const float tw = wide("NEEDS RESTART", 15, FONT_LABEL, .6f) + 20, x = LX + 28 + w + 18; box(x, cy - 14, tw, 28, with_alpha(sel ? C_INK : D_PINE, a)); type(x + 10, cy, "NEEDS RESTART", 15, with_alpha(sel ? C_GOLD : D_CREAM, a), FONT_LABEL, 0, .6f); }
     if (it.type == IT_BUTTON) { if (it.info) type(right - (sel ? 126 : 10), cy, it.info(), 32, c, FONT_SEMI, 2); return; }
     if (it.type == IT_INFO && !it.keys.empty()) { draw_keys(it.keys, right - 6, cy, 40, c); return; }
     if (it.type == IT_INFO) { type(right - 10, cy, it.info(), 31, with_alpha(sel ? C_INK : it.look ? C_GREY : C_CREAM, a), FONT_SEMI, 2, 0, LW - 420); return; }
@@ -218,7 +218,8 @@ static void draw_page(float t) {
         }
     }
     panel(LX, PY0, LW, PH, a); panel(RX, PY0, RW, PH, a);
-    keep_in_view(s_sel, n); s_scroll += (s_top - s_scroll) * step(.35f); if (std::fabs(s_top - s_scroll) < .02f) s_scroll = (float)s_top;
+    keep_in_view(s_sel, n); if (s_top == s_sel && s_sel > 0 && pg.items[s_sel - 1].keys == "-") s_top--;      // (the heading above the first line of a part stays in sight)
+    s_scroll += (s_top - s_scroll) * step(.35f); if (std::fabs(s_top - s_scroll) < .02f) s_scroll = (float)s_top;
     const float off = s_scroll - std::floor(s_scroll); const int first = (int)std::floor(s_scroll);
     for (int i = first; i < n && i < first + ROWS + (off > 0); i++) {
         const float y = PY0 + 2 + (i - s_scroll) * RH, e = i == first ? 1 - off : i == first + ROWS ? off : 1;                      // (a row that comes or goes fades)
@@ -227,7 +228,7 @@ static void draw_page(float t) {
     }
     scrollbar(LX + LW - 8, PY0, PH, s_scroll, ROWS, n, a);
     // the right panel: the picture, and what the chosen row does
-    const bool reticle = set && pg.name == "Hitting" && g_settings.hit_style == 1;      // its own card (frontend_pci.inc)
+    const bool reticle = set && pg.name == "Controls" && g_settings.hit_style == 1 && s_sel < n && pg.items[s_sel].group == 1;      // its own card (frontend_pci.inc)
     const float ix = RX + 30, iw = RW - 60; float y = PY0 + 30; s_preview = {0, 0, 0, 0}; if (reticle) y = draw_reticle_card(a);
     if (pg.preview) {
         const float ph = RW * 9 / 16; s_preview = {(int)px(RX), (int)py(PY0 + 2), (int)(px(RX + RW) - px(RX)), (int)(py(PY0 + 2 + ph) - py(PY0 + 2))}; s_last_preview = s_preview; box(RX, PY0 + 2, RW, ph, with_alpha(C_BLACK, a)); y = PY0 + ph + 36;
@@ -237,9 +238,9 @@ static void draw_page(float t) {
         const Item& it = pg.items[s_sel]; const float rise = (1 - ease((float)((host_time_ns() - s_sel_t) / 1e9 / .2))) * 8, b = a * (1 - rise / 8);
         if (!pg.preview && !reticle) { plank(RX, PY0, RW, 58, a); type(ix - 10, PY0 + 29, caps(it.label), 36, with_alpha(D_CREAM, b), FONT_HEAVY, 0, 0, iw + 20); y = PY0 + 84 + rise; } else { type(ix, y + 6 + rise, caps(it.label), 36, with_alpha(C_GOLD, b), FONT_HEAVY, 0, 0, iw); y += 36 + rise; }
         y += block(ix, y, iw, it.help, 28, 35, with_alpha(C_CREAM, .94f * b), FONT_SEMI) + 14;
-        if (it.on && !it.on()) type(ix, y + 14, it.locked ? "LOCKED DURING A GAME" : "HAS NO EFFECT RIGHT NOW", 17, with_alpha(C_GOLD, b), FONT_LABEL, 0, .6f); else if (it.restart) type(ix, y + 14, "APPLIES AT THE NEXT START", 17, with_alpha(C_GOLD, b), FONT_LABEL, 0, .6f);
+        if (it.on && !it.on()) type(ix, y + 14, it.locked ? "LOCKED DURING A GAME" : "HAS NO EFFECT RIGHT NOW", 17, with_alpha(C_GOLD, b), FONT_LABEL, 0, .6f); else if (it.restart) type(ix, y + 14, "RESTART THE GAME TO SEE IT", 17, with_alpha(C_GOLD, b), FONT_LABEL, 0, .6f);
     }
-    if (pg.kind == 0 && pg.name == "Controls") {
+    if (pg.kind == 0 && pg.name == "Controls" && !reticle) {
         const float by = PY0 + PH - 118; box(ix, by, iw, 1, with_alpha(C_LINE, .3f * a)); type(ix, by + 30, "MENU", 17, with_alpha(C_GOLD, a), FONT_LABEL, 0, .8f); type(ix + iw, by + 30, icon_set() == PIC_XBOX ? "F1 or Menu + D-Pad Right" : "F1 or Options + Touchpad", 28, with_alpha(C_CREAM, a), FONT_SEMI, 2);
         type(ix, by + 78, "SCREENSHOT", 17, with_alpha(C_GOLD, a), FONT_LABEL, 0, .8f); type(ix + iw, by + 78, "F12", 28, with_alpha(C_CREAM, a), FONT_SEMI, 2);
     }
@@ -247,6 +248,7 @@ static void draw_page(float t) {
     if (it && it->type != IT_INFO && it->type != IT_SLIDER) h.push_back({H_OK, it->type == IT_BUTTON ? "Select" : "Change", 4});
     h.push_back({H_BACK, "Back", 5}); if (it && !it->fixed && it->type != IT_INFO && it->type != IT_BUTTON) h.push_back({H_RESET, "Default", 8});
     if (it && (it->type == IT_BIND || it->type == IT_SLIDER)) h.push_back({H_SIDES, it->type == IT_BIND ? "Key or Button" : "Change", -1});
+    if (set && pg.name != "System" && !(pics() && g_settings.menu_back)) h.push_back({H_PAGE, "Reset Page", 9});
     footer(h, t, false);
     if (pg.preview) {                                                      // over the picture: its frame
         if (s_under_mode) s_ui.mark_under();

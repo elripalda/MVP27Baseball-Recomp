@@ -2,7 +2,7 @@
 """Makes the zip that players download, and refuses to if there is anything in it that doesn't belong there.
 
     python3 tools/release/make_release.py OUT_DIR --exe MVP27.exe --sdl SDL2.dll --espn mods/espn --layouts layouts.pack --pack mvp27.pack
-                                          [--version 0.25-beta.1] [--disc "MVP 07 NCAA Baseball (USA).iso" --raw-pack raw.pack] [--words private.txt]
+                                          [--version 0.25-beta.3] [--disc "MVP 07 NCAA Baseball (USA).iso" --raw-pack raw.pack] [--words private.txt]
     python3 tools/release/make_release.py --check THE.zip [--disc ...] [--raw-pack ...] [--words ...]
 
 Before it, in this order:
@@ -256,7 +256,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("out", nargs="?")
     p.add_argument("--check")
-    p.add_argument("--version", default="0.25-beta.1")
+    p.add_argument("--version", default="0.25-beta.3")
     for o in ("exe", "sdl", "espn", "layouts", "pack", "disc", "raw-pack", "words"):
         p.add_argument("--" + o)
     a = p.parse_args()

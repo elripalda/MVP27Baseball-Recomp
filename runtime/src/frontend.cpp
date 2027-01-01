@@ -14,6 +14,7 @@
 #include "pad.h"
 #include <map>
 #include "pad_time.h"
+#include "pace.h"
 [[noreturn]] void host_end(const char* why); [[noreturn]] void host_kill(int rc);      // ee_runtime.cpp
 static void pics_tick();
 #include "settings.h"
@@ -109,6 +110,7 @@ struct Item {
     bool restart = false, fixed = false, look = false, locked = false;           // applies at the next start; has no default to go back to; IT_INFO that can be chosen, to read more about it
     std::function<std::string()> info;             // IT_INFO / the text at the right of a button
     std::function<bool()> on;                      // whether the setting has an effect right now (else the row is dim)
+    int group = 0;                                 // 1: how one bats (the reticle is shown beside it)
     int bind = 0;                                  // IT_BIND: which control
     std::string keys;                              // IT_INFO: buttons instead of a text (control_style.cpp: control_table); "-": a heading
 };
@@ -120,7 +122,12 @@ static int s_page = 0, s_sel = 0;                  // selected page / item
 static int s_bind_col = 0;                         // controls: 0 the keyboard's column, 1 the controller's
 static float s_anim = 0;                           // open animation
 static int s_action = -1;
-enum { ACT_REPORT = 100, ACT_DISCORD, ACT_FIELD_KEYS, ACT_RECOMMENDED, ACT_RESUME = 0, ACT_RESET, ACT_SHOT, ACT_QUIT, ACT_RESET_IMAGE, ACT_RESET_KEYS, ACT_IMPORT, ACT_PLAY, ACT_MUSIC_IMPORT, ACT_MUSIC_CLEAR, ACT_DLSS, ACT_GET_UPDATE, ACT_SAVES_COPY, ACT_SAVES_BACK, ACT_OPEN_SAVES, ACT_OPEN_MODS, ACT_OPEN_HOME, ACT_MODDISC_IMPORT, ACT_MODDISC_REMOVE };
+#include "opt_rows.h"
+enum { FROM_KEY, FROM_OPTIONS, FROM_PAUSE };
+static int s_from = FROM_KEY; static std::string s_from_page;           // where the next menu opens from (frontend_opts.inc), and its page
+static int s_native = -1;                                                // a page of the game's own that is wanted: its line in the game's list (0 to 8)
+static bool s_native_yes = false;                                        // and the game's question behind it is answered with yes (everything back to its default: asked once, by us)
+enum { ACT_REPORT = 100, ACT_DISCORD, ACT_FIELD_KEYS, ACT_RECOMMENDED, ACT_RESUME = 0, ACT_RESET, ACT_SHOT, ACT_QUIT, ACT_RESET_IMAGE, ACT_RESET_KEYS, ACT_IMPORT, ACT_PLAY, ACT_MUSIC_IMPORT, ACT_MUSIC_CLEAR, ACT_DLSS, ACT_GET_UPDATE, ACT_SAVES_COPY, ACT_SAVES_BACK, ACT_OPEN_SAVES, ACT_OPEN_MODS, ACT_OPEN_HOME, ACT_MODDISC_IMPORT, ACT_MODDISC_REMOVE, ACT_RESET_PAGE, ACT_NATIVE = 200 };      // ACT_NATIVE + n: a page of the game's own, by its line in Options
 static u64 s_songs_looked = 0; static std::string s_songs_seen = "?";      // Soundtrack/ is looked at every two seconds while the menu is open
 static bool s_music_failed = false; static std::string s_music_mode = "?";       // launcher music: no device or nothing to play / what is playing
 static std::vector<std::string> soundtrack_options() { std::vector<std::string> v = {"All Soundtracks"}; for (const std::string& n : soundtrack_sets()) v.push_back(n); v.push_back("Fight Songs Only"); return v; }
@@ -169,7 +176,9 @@ static std::vector<std::string> display_names() {
     return o;
 }
 static std::vector<std::string> api_options() {
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !defined(MVP_METAL)      // the Metal renderer doesn't know the new light, grass, cloth and crowd yet: OpenGL, which Apple's own driver turns into Metal
+    return {"Auto (OpenGL)", "OpenGL"};
+#elif defined(__APPLE__)
     return {"Auto (Metal)", "OpenGL", "Metal", "Vulkan"};
 #else
     return {"Auto (OpenGL)", "OpenGL", "Vulkan"};
@@ -177,7 +186,7 @@ static std::vector<std::string> api_options() {
 }
 // quality presets (0 = custom: none matches)
 #include "gfx_preset.h"
-static const char* const kPresetNames[5] = {"Custom", "Low", "Medium", "High", "Ultra"};
+static const char* const kPresetNames[6] = {"Custom", "Low", "Medium", "High", "Ultra", "Handheld"};
 static void resize_window_to_aspect();
 #include "installer.h"
 static void apply_video();
@@ -197,6 +206,7 @@ static Item button(const std::string& l, int act, const std::string& h, std::fun
 }
 static Item info(const std::string& l, std::function<std::string()> f) { Item it{IT_INFO, l, ""}; it.info = f; return it; }
 static void pages_again(); static Item only(Item it, std::function<bool()> f) { it.on = f; return it; }
+static Item heading(const std::string& l) { Item it = info(l, [] { return std::string(); }); it.keys = "-"; return it; }
 static Item next_start(Item it) { it.restart = true; return it; }
 bool bc_game_on(); static Item between_games(Item it) { it.restart = it.locked = true; it.on = [] { return !bc_game_on(); }; return it; }      // it can't be changed while a game is on
 // the controls: name, and the button's picture (icons.inc; -1: none)
@@ -223,13 +233,13 @@ static void build_pages() {
         toggle("VSync", &S.vsync, "Waits for the monitor to avoid tearing. Off gives the lowest input lag."),
     }, 0, true});
     s_pages.push_back({"Graphics", "Quality and Sharpness", {
-        choice("Graphics Preset", {"Custom", "Low", "Medium", "High", "Ultra"},
+        choice("Graphics Preset", {"Custom", "Low", "Medium", "High", "Ultra", "Handheld"},
                [&] { return gfx_preset_get(); }, [&](int v) { gfx_preset_set(v); },
-               "Sets the options below in one go. High is right for most gaming PCs, Ultra needs a strong one."),
+               "Sets the options below in one go. High is right for most gaming PCs, Ultra needs a strong one. Handheld is for Steam Deck and the like."),
         button("Use Recommended Settings", ACT_RECOMMENDED, "Sets the preset that suits the graphics card in this PC. The game does this by itself the first time it runs.", [] { const int r = gfx_recommended_now(); return std::string(r ? kPresetNames[r] : ""); }),
         choice("Anti-Aliasing", {"Off", "FXAA", "FXAA High Quality", "SMAA", "Supersampling", "Supersampling + SMAA"}, [&] { static const int at[6] = {0, 1, 2, 4, 3, 5}; return at[S.aa]; }, [&](int v) { static const int of[6] = {0, 1, 2, 4, 3, 5}; S.aa = of[v]; },
                "Smooths jagged edges. SMAA is light and stays sharp. Supersampling draws finer than the screen and looks the cleanest; with SMAA on top it is the best there is."),
-        toggle("Automatic Quality", &S.auto_quality, "Lowers Supersampling a little by itself when the graphics card can't keep 60 pictures a second."),
+        toggle("Automatic Quality", &S.auto_quality, "Draws the picture a little smaller by itself when the graphics card can't keep 60 pictures a second, and larger again when it can."),
         choice("Anisotropic Filtering", {"Off", "2x", "4x", "8x", "16x"},
                [&] { int a = S.aniso; return a >= 16 ? 4 : a >= 8 ? 3 : a >= 4 ? 2 : a >= 2 ? 1 : 0; },
                [&](int v) { static const int m[] = {0, 2, 4, 8, 16}; S.aniso = m[v]; },
@@ -243,7 +253,7 @@ static void build_pages() {
         toggle("HD Textures", &S.tex_replace, "The new menus, logos and graphics. Off shows the 2007 originals."),
         choice("Renderer", {"Software", "Graphics Card"}, [&] { return S.renderer; }, [&](int v) { S.renderer = v; },
                "Graphics Card is right for nearly everyone. Software is slow, for troubleshooting."),
-#if defined(__APPLE__)
+#if defined(MVP_METAL)
         next_start(choice("Graphics API", api_options(), [&] { return S.gpu_api; }, [&](int v) { S.gpu_api = v; },
 #else
         next_start(choice("Graphics API", api_options(), [&] { return S.gpu_api == 3 ? 2 : S.gpu_api == 1 ? 1 : 0; }, [&](int v) { S.gpu_api = v == 2 ? 3 : v; },
@@ -261,7 +271,6 @@ static void build_pages() {
         slider("Gamma", &S.gamma, 50, 200, 5, "", "Brightens (above 100) or darkens the mid-tones."),
         choice("Retro Effect", {"Off", "Scanlines", "CRT Screen"}, [&] { return S.crt; }, [&](int v) { S.crt = v; },
                "Imitates a TV of the era. CRT Screen adds a curved picture and darker corners."),
-        button("Reset Image Settings", ACT_RESET_IMAGE, "Everything on this page back to normal."),
     }, 0, true});
     s_pages.push_back({"Lighting", "Light and Shadows in the Ballpark", {
         choice("Enhanced Lighting", {"Off", "Realistic", "Broadcast", "Vivid", "Cinematic"}, [&] { return S.light == 4 ? 1 : S.light ? S.light + 1 : 0; }, [&](int v) { S.light = v == 1 ? 4 : v ? v - 1 : 0; }, "The light on the ballpark. Realistic has the natural colors of a camera at the game, Broadcast is brighter, Vivid has the strongest colors, Cinematic the deepest shade. The scoreboard keeps its colors."),
@@ -283,13 +292,18 @@ static void build_pages() {
                "Real-Time keeps the game's speed the same at any frame rate. Classic: the speed follows the frame rate, as on the PS2."),
         choice("Frame Skip", {"Off", "Auto", "Draw 1 of 2", "Draw 1 of 3", "Draw 1 of 4"}, [&] { return S.frameskip; }, [&](int v) { S.frameskip = v; },
                "Auto skips drawing a frame only when the PC falls behind."),
-        toggle("Graphics Thread", &S.draw_thread, "Draws on a processor core of its own, for a steadier frame rate. Counts from the next start of the game."),
+        next_start(toggle("Graphics Thread", &S.draw_thread, "Draws on a processor core of its own, for a steadier frame rate.")),
         choice("FPS Counter", {"Off", "Simple", "Detailed"}, [&] { return S.show_fps; }, [&](int v) { S.show_fps = v; },
                "The frame rate in a corner of the picture. Detailed adds a graph. F2 switches it at any time."),
         only(choice("Counter Position", {"Top Left", "Top Right", "Bottom Left", "Bottom Right"}, [&] { return S.fps_corner; }, [&](int v) { S.fps_corner = v; },
                "The corner the FPS counter sits in."), [&] { return S.show_fps > 0; }),
         toggle("Pause in the Background", &S.pause_unfocused, "Pauses the game and its sound while you are in another window. Off: it goes on as if nothing had happened."),
     }});
+    {   // what has to do with the picture stands on two pages, under headings: Display is the screen, the frame rate and the colors, Graphics is how the game is drawn and its light
+        const auto take = [](const char* n) { std::vector<Item> v; for (size_t i = 0; i < s_pages.size(); i++) if (s_pages[i].name == n) { v = s_pages[i].items; s_pages.erase(s_pages.begin() + i); break; } return v; };
+        const std::vector<Item> rate = take("Frame Rate"), color = take("Image"), light = take("Lighting"); const auto part = [](Page& p, const char* head, const std::vector<Item>& v) { p.items.push_back(heading(head)); p.items.insert(p.items.end(), v.begin(), v.end()); };
+        Page &d = s_pages[0], &g = s_pages[1]; d.subtitle = "Screen, Frame Rate and Colors"; d.items.insert(d.items.begin(), heading("Screen")); part(d, "Frame Rate", rate); part(d, "Image", color); g.subtitle = "Quality and Lighting"; g.items.insert(g.items.begin(), heading("Quality")); part(g, "Lighting", light);
+    }
     s_pages.push_back({"Audio", "Volume and Music", {
         slider("Volume", &S.volume, 0, 100, 5, "%", "The volume of everything: game, music and commentary."),
         choice("Sound", {"On", "Muted"}, [&] { return S.mute ? 1 : 0; }, [&](int v) { S.mute = v != 0; },
@@ -303,9 +317,10 @@ static void build_pages() {
         button("Open Soundtrack Folder", ACT_MUSIC_CLEAR, "Put a folder with songs in there (MP3, FLAC, OGG or WAV) and it shows up here by itself.", [] { return soundtrack_state(); }),
         button("Add Songs", ACT_MUSIC_IMPORT, "Choose songs, or drop them onto this window. They are copied into the soundtrack chosen above."),
     }});
+    std::vector<Item> hitting;
     {   // how one bats; the rows of the reticle are only there with it
         const std::vector<std::string> colors = {"White", "Yellow", "Green", "Cyan", "Blue", "Red", "Orange", "School Color", "Custom"}; std::vector<std::string> presets; for (const PciPreset& p : pci_presets()) presets.push_back(p.name); presets.push_back("Custom");
-        Page p{"Hitting", "Classic or Zone, and the Reticle", {
+        Page p{"Hitting", "Classic or Zone, and the Reticle", {      // (a part of Controls: below)
             choice("Hitting Style", {"Classic", "Zone (Beta)"}, [&] { return S.hit_style; }, [&](int v) { S.hit_style = v; pages_again(); }, "Classic is the hitting of MVP 07. Zone (Beta): move a reticle to where the ball will cross the plate and swing in time. Where and when decide how well you hit it. The computer bats as always."),
         }};
         if (S.hit_style == 1) for (Item& it : std::vector<Item>{
@@ -335,15 +350,16 @@ static void build_pages() {
             slider("Line Thickness", &S.pci_line, 50, 200, 10, "%", "How thick its lines are."),
             slider("Fade During the Pitch", &S.pci_fade, 0, 100, 5, "%", "Lets the reticle fade once the ball is on its way, so that you see the ball better."),
         }) p.items.push_back(it);
-        s_pages.push_back(p);
+        for (Item& it : p.items) it.group = 1; hitting = p.items;
     }
-    s_pages.push_back({"Camera", "Where You See the Game From", {
+    const std::vector<Item> camera = {
         choice("Pitching Camera", {"Original", "Broadcast", "Behind the Batter"}, [&] { return S.pitching_camera; }, [&](int v) { S.pitching_camera = v; }, "Broadcast stands far beyond second base, high up, like the camera on TV. Behind the Batter shows your pitches from the plate."),
         choice("Batting Camera", {"Original", "Strike Zone", "Strike Zone 2"}, [&] { return S.batting_camera; }, [&](int v) { S.batting_camera = v; }, "Strike Zone goes in close behind the plate, so the zone is large and the ball easy to read. Strike Zone 2 stands a little further back."),
         choice("Field of View", {"Original", "A Little Wider", "Wider"}, [&] { return S.camera_back; }, [&](int v) { S.camera_back = v; }, "How much of the field is on the picture, with every camera."),
-    }, 0, false});
+    };
     {
-        Page p{"Controls", "Keyboard and Controller", {
+        Page p{"Controls", "Buttons, Hitting and Camera", {
+            heading("Controller and Menus"),
             choice("Button Icons", {"Automatic", "PlayStation", "Xbox", "Keyboard"}, [&] { return S.button_icons; }, [&](int v) { S.button_icons = v; pages_again(); }, "The buttons you see in the menus and in the game. Automatic shows those of what you touched last."),
             choice("Control Style", {"MVP 07", "The Show"}, [&] { return S.control_style; }, [&](int v) { S.control_style = v; }, "The buttons on the field. MVP 07 is how the game was made. The Show puts swings, throws, dives and pickoffs where MLB The Show has them. The menus stay as they are."),
             button("Buttons on the Field", ACT_FIELD_KEYS, "What every button does while you bat, run, pitch and field, in the style chosen above."),
@@ -354,14 +370,16 @@ static void build_pages() {
             only(toggle("Trigger Resistance", &S.trigger_feel, "On a DualSense, L2 and R2 get heavier while you pitch, the more tired your pitcher is."), [&] { return S.pad_feel == 2; }),
             toggle("Light Bar In School Colors", &S.light_bar, "The light bar of a DualSense or DualShock 4 shows the color of the school you play with."),
         }};
+        p.items.push_back(heading("Hitting")); p.items.insert(p.items.end(), hitting.begin(), hitting.end()); p.items.push_back(heading("Camera")); p.items.insert(p.items.end(), camera.begin(), camera.end()); p.items.push_back(heading("Keys and Buttons"));
         for (int i = 0; i < BIND_COUNT; i++) {
             Item it{IT_BIND, control_name(i), i == BIND_FAST ? "The game runs as fast as it can while this key is held." : i >= BIND_LS_UP ? "The key that pushes the stick. On a controller, use the stick itself." : "The key and the controller button for this. A key that is already in use swaps places."};
             it.bind = i; p.items.push_back(it);
         }
-        p.items.push_back(button("Reset Controls", ACT_RESET_KEYS, "Every key and button back to the standard layout."));
+        p.items.push_back(button("Reset Keys and Buttons", ACT_RESET_KEYS, "Every key and button back to the standard layout."));
         s_pages.push_back(p);
     }
-    s_pages.push_back({"System", "Launcher and Files", {
+    for (Page& p : s_pages) p.items.push_back(button("Reset " + p.name + " Settings", ACT_RESET_PAGE, p.name == "Graphics" ? "The quality goes back to what suits the graphics card in this PC, the lighting to its default. The other pages stay as they are." : "Everything on this page back to its default. The other pages stay as they are."));
+    s_pages.push_back({"System", "Game, Launcher and Files", {
         toggle("Show the Launcher at Start", &S.launcher, "When this is off, the game starts straight away. Hold Shift while it starts to see the launcher again."),
         toggle("EA Sports Intro", &S.intro_movies, "The short intro when the game starts. Any button skips it."),
         between_games(choice("Broadcast Look", {"Modern", "Classic Presentation"}, [&] { return S.scorebug; }, [&](int v) { S.scorebug = v; }, "The score bug, player cards, lineups and transitions. Modern is today's broadcast. Classic Presentation is the ESPN look of 2006 to 2010. Choose it before a game: it changes when the game starts again. Both need the GPU renderer.")),
@@ -377,6 +395,12 @@ static void build_pages() {
         info("Graphics", [] { return std::string(s_pres ? s_pres->name() : "none"); }),
         info("Version", [] { return std::string(game_version()); }),
     }});
+    if (s_from) for (Page& p : s_pages) p.preview = false;                   // (the picture behind them is a menu: it would show nothing of what is changed)
+    if (s_from == FROM_OPTIONS) {                                            // from the main menu: the game's own pages that belong there
+        for (Page& p : s_pages) if (p.name == "Audio") p.items.insert(p.items.begin(), {button("Game Volumes", ACT_NATIVE + OPT_AUDIO, "The commentary, the music, the crowd and the sounds of the game, each on its own."), button("Jukebox", ACT_NATIVE + OPT_JUKEBOX, "Every song in the menus: switch them on and off one by one.")});
+        std::vector<Item>& v = s_pages.back().items; size_t at = v.size(); for (size_t i = 0; i < v.size(); i++) if (v[i].label == "Take Screenshot") at = i;
+        v.insert(v.begin() + at, {button("Save Game Options", ACT_NATIVE + OPT_SAVE, "Saves Gameplay Options, Gameplay Tuning and Game Volumes on your memory card. Everything else on these pages is saved by itself."), button("Load Game Options", ACT_NATIVE + OPT_LOAD, "Brings back gameplay options you have saved."), button("Delete Game Options", ACT_NATIVE + OPT_DELETE, "Deletes gameplay options you have saved."), button("Online Options", ACT_NATIVE + OPT_ONLINE, "The game's own page of 2007.")});
+    }
     if (s_launcher) { std::vector<Item>& v = s_pages.back().items; for (size_t i = 0; i < v.size(); i++) if (v[i].label == "Take Screenshot") { v.erase(v.begin() + i); break; } }      // (no game picture yet)
 }
 
@@ -476,24 +500,30 @@ static void draw_toast(float bottom) {                // a short message at the 
 static u64 s_boot_t = 0, s_cover_t = 0; static bool s_boot_fade = false;       // when the game was started (the boot message), and whether it comes out of the dark (after a film)
 static bool art_back(int kind, float a, const DstRect* at = nullptr); static void art_release(); enum { IMG_HUB, IMG_PARK, IMG_OVER, IMG_BACKS, IMG_PREVIEW = 8 };           // (IMG_PREVIEW and up: pictures of the features)
 static DstRect game_rect(int dw, int dh);
-static ModIsoInfo s_div[3]; static int s_divs = 0, s_div_sel = 0; static bool s_div_opens = false;     // the divisions of a mod's disc (frontend_div.inc). s_divs: what is installed (0: no such disc); opens: the next menu starts with this page
+static ModIsoInfo s_div[3]; static int s_divs = 0, s_div_sel = 0; static bool s_div_opens = false; static int s_div_turn = 0;     // the divisions of a mod's disc (frontend_div.inc). s_divs: what is installed (0: no such disc); opens: the next menu starts with this page
 static bool quick_boot(); static void div_load(); static int div_now(); static std::string div_name(int d); static bool div_chip_wanted(); extern bool g_quick;
 static void trax_game(); static void draw_photo();
+static void sb_spin(float x, float y, float w, float a); static float title_waits() {                                                // the ring over the game's title: how strong
+    extern std::atomic<float> g_title_wait; extern std::atomic<u64> g_title_wait_at; extern u64 g_gs_frame, g_movie_black; extern bool g_movie_skip; const u64 at = g_title_wait_at;
+    return s_boot_t || g_movie_skip || g_game_frames < g_movie_black || g_gs_frame > at + 3 || at > g_gs_frame + 3 ? 0.f : g_title_wait.load();
+}
 static void draw_overlays(int dw, int dh) {
     page_begin(dw, dh);
     {   // the title picture with a small sign that something happens: from Play Ball until the game shows its first picture (which is the same), and in the place of the films that are left out
         extern bool g_movie_skip; extern u64 g_movie_black; extern bool gs_main_menu();      // (the pictures are needed until the main menu is there: a film of the mod is left out behind the title)
         static u64 last = 0; static float cover = 0; const u64 now = host_time_ns(); const float dt = last ? (float)std::min(0.1, (now - last) / 1e9) : 0; last = now;
-        extern bool sb_title_there(); if (s_boot_t && g_game_frames > 2 && gs_display_version() > 2 && (sb_title_there() || now - s_boot_t > 90000000000ull)) s_boot_t = 0;      // (until the game has its own title: before that it shows some black pictures)
+        extern bool sb_title_there(); if (s_boot_t && g_game_frames > 2 && gs_display_version() > 2 && (sb_title_there() || now - s_boot_t > 90000000000ull)) { extern void title_log(const char*, ...); title_log("the game has its own title (game picture %llu)", (unsigned long long)g_game_frames); s_boot_t = 0; }      // (until the game has its own title: before that it shows some black pictures)
         const bool want = quick_boot() || s_boot_t || g_movie_skip || g_game_frames < g_movie_black;
         cover = want ? s_boot_fade ? std::min(1.0f, cover + dt / 0.3f) : 1.0f : std::max(0.0f, cover - dt / 0.35f); if (want && !s_cover_t) s_cover_t = now; if (cover <= 0) s_cover_t = 0, s_boot_fade = false;
         static bool freed = false; if (!want && cover <= 0 && !freed && gs_main_menu() && s_divs < 2) freed = true, art_release(), sb_release();
         if (cover > 0) {
             s_toast_t = now;                                   // (a message waits until the game is there)
             if (want) s_ui.rect(0, 0, (float)dw, (float)dh, rgba(6, 9, 13)); stage_title(cover, 1);      // (the game goes on with the same picture: scorebook.inc)
-            if (int d = 0, a = 0; want && s_boot_t && now - s_boot_t > 1500000000ull && (soundtrack_progress(d, a), d < a)) { char t[80]; snprintf(t, sizeof t, "Getting Your Songs Ready: %d of %d", d, a); type(dw / S / 2, dh / S - 46, t, 22, rgba(255, 255, 255, 200), FONT_SEMI, 1); }
+            if (int d = 0, a = 0; want && s_boot_t && now - s_boot_t > 1500000000ull && (soundtrack_progress(d, a), d < a)) { char t[80]; snprintf(t, sizeof t, "Getting Your Songs Ready: %d of %d", d, a); type(960, 930, t, 22, rgba(255, 255, 255, 200), FONT_SEMI, 1); }
+            else if (extern bool gpu_first_start(); want && s_boot_t && now - s_boot_t > 500000000ull && gpu_first_start()) type(960, 930, "Getting Your Graphics Ready (Only on the First Start)", 22, rgba(255, 255, 255, 200), FONT_SEMI, 1);
         }
     }
+    if (const float w = title_waits(); w > 0) { sb_spin(1726, 876, 120, w); }      // the game's own title, until "Press Start"
     if (g_photo) { draw_photo(); return; }
     trax_game();
     const float W = dw / S, H = dh / S; OX = OY = 0;
@@ -672,7 +702,8 @@ static PostParams post_params() {
     const Settings& S = g_settings;
     PostParams p;
     p.scale_filter = S.integer_scale && S.internal_res == 1 ? 0 : S.scale_filter;
-    p.aa = S.aa == 3 ? 0 : S.aa == 5 ? 4 : S.aa; p.sharpen = S.sharpen / 100.0f;
+    extern int g_res_step; p.aa = S.aa == 3 ? (g_res_step > 0 && g_gpu_api == GPU_API_GL ? 4 : 0) : S.aa == 5 ? 4 : S.aa;      // (Automatic Quality draws less fine now: SMAA takes care of the edges)
+    p.sharpen = S.sharpen / 100.0f;
     p.brightness = S.brightness / 100.0f; p.contrast = S.contrast / 100.0f; p.saturation = S.saturation / 100.0f;
     p.gamma = S.gamma / 100.0f; p.crt = S.crt; p.native_lines = 448;
     return p;
@@ -745,12 +776,18 @@ static void screenshot_window(const char* path) {               // (with the con
     gs_write_png(path, px, w, h);
 }
 // the drawing thread (gs_dma.cpp) has the graphics card's context: the window's picture is made there, and what else needs the context here borrows it
-void dt_call(const std::function<void()>& f); void dt_borrow(); void dt_return(); void dt_finish(); bool dt_active();
+void dt_call(const std::function<void()>& f); void dt_post(std::function<void()> f); void dt_borrow(); void dt_return(); void dt_finish(); bool dt_active();
 struct Loan { Loan() { dt_borrow(); } ~Loan() { dt_return(); } };
 bool frontend_can_lend() { return !s_pres || s_pres->can_lend(); }
-void frontend_context(bool here) { if (s_pres) s_pres->context(here); }
+static thread_local bool t_context = false; void frontend_context(bool here) { t_context = here; if (s_pres) s_pres->context(here); }
 static void present_here(bool menu);
-static void present(bool menu) { dt_call([menu] { present_here(menu); }); }
+// The running game does not wait for the swap: the drawing thread does, and the game goes on with its next picture meanwhile
+static bool s_live = false;
+static void present(bool menu) {
+    const bool live = s_live, late = pace_on() && live && !menu && dt_active() && s_pres->can_late_swap() && s_win_shot_frame < 0;
+    dt_call([menu, late, live] { g_pace_live = live; s_pres->late_swap = late; present_here(menu); s_pres->late_swap = false; if (!late) g_pace_live = false; }); if (late) dt_post([] { s_pres->swap(); g_pace_live = false; });
+}
+struct Live { Live() { s_live = true; } ~Live() { s_live = false; } };          // (a picture of the running game)
 static void present_here(bool menu) {
     { extern bool g_test_null; static int k = 0; if (g_test_null && !menu && ++k % 60) return; }      // (tests at full speed: nothing is drawn)
     extern bool gs_get_display_gpu(uintptr_t& fbo, int& x0, int& y0, int& w, int& h);
@@ -836,15 +873,15 @@ void frontend_init() {
     // graphics API: settings (Auto = Metal on Apple, else OpenGL); MVP_GPU_API=gl|metal|vulkan overrides
     int api = g_settings.gpu_api;
     if (const char* e = std::getenv("MVP_GPU_API")) api = !std::strcmp(e, "metal") ? 2 : !std::strcmp(e, "vulkan") ? 3 : !std::strcmp(e, "gl") ? 1 : 0;
-#ifdef __APPLE__
+#if defined(MVP_METAL)
     if (api == 0) api = 2;
 #else
-    if (api == 0 || api == 2) api = 1;
+    extern bool gpu_avoid_gl(); if (api == 0 || api == 2) api = gpu_avoid_gl() ? 3 : 1;
 #endif
     int hx, hy; const char* at = std::getenv("MVP_WINPOS"); const bool placed = at && std::sscanf(at, "%d,%d,%d,%d", &hx, &hy, &ww, &wh) == 4; s_hidden = at && !g_settings.fullscreen;       // started by the one before (frontend_div.inc)
     const Uint32 wflags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (s_hidden ? SDL_WINDOW_HIDDEN : 0);
     const int wpos = SDL_WINDOWPOS_CENTERED_DISPLAY(std::min(g_settings.display, std::max(0, SDL_GetNumVideoDisplays() - 1)));
-#ifdef __APPLE__
+#if defined(MVP_METAL)
     if (api == 2) {
         s_win = SDL_CreateWindow("MVP 27 College Baseball", wpos, wpos, ww, wh, wflags | SDL_WINDOW_METAL);
         if (s_win && (s_pres = presenter_metal_create(s_win))) g_gpu_api = GPU_API_METAL;
@@ -1076,7 +1113,8 @@ static void dialog_nav(int key) {
     if (key == 0 || key == 1) { s_dlg.sel = (s_dlg.sel + (key ? 1 : n - 1)) % n; s_sel_t = host_time_ns(); }
     else if (key == 4 || key == 5) { s_dlg.open = false; const auto f = s_dlg.done; if (key == 4 && f) f(s_dlg.sel); s_sel_t = host_time_ns(); }
 }
-static void menu_nav(int key) {    // 0 up 1 down 2 left 3 right 4 ok 5 back 6 next tab 7 previous tab 8 default
+static void ask_reset_page();
+static void menu_nav(int key) {    // 0 up 1 down 2 left 3 right 4 ok 5 back 6 next tab 7 previous tab 8 default 9 the whole page
     if (s_bind >= 0) { if (key == 5) s_bind = -1; return; }
     if (s_dlg.open) { dialog_nav(key); return; }
     if (s_view == V_SETUP) { setup_nav(key); return; }
@@ -1092,7 +1130,8 @@ static void menu_nav(int key) {    // 0 up 1 down 2 left 3 right 4 ok 5 back 6 n
         }
         return;
     }
-    if (key == 5) { if (s_pages[s_page].kind == 7) { open_page_kind(1); return; } if (s_pages[s_page].kind == 6) { if (s_field_opens) s_action = ACT_RESUME; else open_page_named("Controls"); return; } go_hub(); return; }
+    if (key == 9) { ask_reset_page(); return; }
+    if (key == 5) { if (s_from && !s_pages[s_page].kind) { s_action = ACT_RESUME; return; } if (s_pages[s_page].kind == 7) { open_page_kind(1); return; } if (s_pages[s_page].kind == 6) { if (s_field_opens) s_action = ACT_RESUME; else open_page_named("Controls"); return; } go_hub(); return; }
     if (key == 6 || key == 7) { next_section(key == 6 ? 1 : -1); return; }
     if (key == 0 || key == 1) { move_sel(key ? 1 : -1); return; }
     if (!selectable(s_sel)) return;
@@ -1229,6 +1268,7 @@ static bool exit_line(u16& b, u16& b2, int y1, int y2) {
     } else if (!hush && ((d && row == 6) || (u && row == 0))) { if (up || dn || on) { g_exit_row = 1; held = t; } eat = true; }
     hush = eat && (u || d || x || o || (all & PAD_START)); if (!eat) return false; b &= PAD_SELECT; b2 &= PAD_SELECT; return true;
 }
+#include "frontend_opts.inc"
 static void poll_input() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1281,11 +1321,12 @@ static void poll_input() {
         extern std::atomic<int> g_extra_row; extern bool sb_front_on(u64); extern u64 g_gs_frame; static bool ws = false, wx = true; const int ly = in1.stick[1]; const bool up = (b & PAD_UP) || ly < 60, dn = (b & PAD_DOWN) || ly > 200, x = (b & PAD_CROSS) != 0;
         if (!one_row) g_extra_row = 0, wx = true; else { if ((up || dn) && !ws) g_extra_row = !g_extra_row; if (g_extra_row) { if (x && !wx && sb_front_on(g_gs_frame + 1)) { extern void sb_pressed(); sb_pressed(); report_now(); } b &= ~(PAD_CROSS | PAD_START); } wx = x; } ws = up || dn;
     }
-    const bool still = exit_line(b, b2, in1.stick[1], in2.stick[1]);
+    const bool still = exit_line(b, b2, in1.stick[1], in2.stick[1]) | opt_line(b, b2, in1.stick[1], in2.stick[1]) | pause_line(b, b2, in1.stick[1], in2.stick[1]);
     if (one_row) b &= ~(PAD_UP | PAD_DOWN), b2 &= ~(PAD_UP | PAD_DOWN);      // only the credits are left there: two films of 2006 for other games are not in the list any more
     {   // Create alone in the main menu: the page with the divisions
         static bool was = false, combo = false; const bool h = (b & PAD_SELECT) != 0; if (h && !was) combo = false; if (b & PAD_START) combo = true;
-        const bool on = div_chip_wanted(), open = on && was && !h && !combo; was = h; if (on) b &= ~PAD_SELECT, b2 &= ~PAD_SELECT;
+        extern std::atomic<int> g_exit_box; static bool side = true; const u16 lr = (b | b2) & (PAD_L1 | PAD_R1); const bool on = div_chip_wanted() && !g_exit_box, turn = on && lr && !side; side = lr != 0 || !on; const bool open = turn || on && was && !h && !combo; was = h; if (on) b &= ~(PAD_SELECT | PAD_L1 | PAD_R1), b2 &= ~(PAD_SELECT | PAD_L1 | PAD_R1);
+        s_div_turn = !turn ? 0 : lr & PAD_R1 ? 1 : -1;
         if (open) { s_div_opens = true; std::memset(s_tap_key, 0, sizeof s_tap_key); std::memset(s_tap_pad, 0, sizeof s_tap_pad); run_menu(); return; }
     }
     {   // START chooses nothing in the main menu and the menus like it: that is what cross is for. One that was pressed there counts for nothing until it is let go
@@ -1431,16 +1472,18 @@ static void gui_test_page(const char* p) {
         setup_open(std::min(st, 1), !g_settings.setup_done); if (sel) s_feat_sel = std::atoi(sel); if (st == 2) setup_press(SB_INSTALL); return; }
     if (v == "quit") { menu_nav(5); return; } if (v == "div") { div_open(); if (sel) s_div_sel = std::atoi(sel); return; }
     if (v == "saves" || v == "backups" || v == "mods" || v == "about") open_page_kind(v == "saves" ? 1 : v == "backups" ? 7 : v == "mods" ? 2 : 3);
-    else { const int i = v == "bind" ? page_named("Controls") : std::isdigit((unsigned char)v[0]) ? std::atoi(v.c_str()) : page_named(v.c_str()); if (i < 0 || i >= (int)s_pages.size()) return; open_page(i); s_view = V_PAGE; }
+    else { const int i = v == "bind" || v == "Hitting" || v == "Camera" ? page_named("Controls") : v == "Image" || v == "Frame Rate" ? page_named("Display") : v == "Lighting" ? page_named("Graphics") : std::isdigit((unsigned char)v[0]) ? std::atoi(v.c_str()) : page_named(v.c_str()); if (i < 0 || i >= (int)s_pages.size()) return; open_page(i); s_view = V_PAGE; }
     if (sel && selectable(std::atoi(sel))) s_sel = std::atoi(sel);
     if (v == "bind") { s_bind = s_sel; s_bind_t = host_time_ns(); }
 }
 static void menu_action(bool& closing, u64& close_t) {
     const int act = s_action; s_action = -1;
     switch (act) {
-    case ACT_RESET: ask("Reset All Settings", "Every setting goes back to its default, the controls too. Your disc and your saves stay.", {"Reset", "Keep My Settings"}, 1, [](int i) {
-        if (i) return; const Settings old = g_settings; g_settings = Settings(); g_settings.gs_threads = old.gs_threads; g_settings.iso = old.iso; g_settings.setup_done = old.setup_done; g_settings.features_url = old.features_url; g_settings.gfx_picked = old.gfx_picked; gfx_use_recommended(); apply_video(); resize_window_to_aspect(); settings_changed(); toast("All settings are back to their defaults"); }); break;
+    case ACT_RESET: ask("Reset All Settings", s_from == FROM_OPTIONS ? "Every option and setting goes back to its default: picture, sound, controls and gameplay. Your disc and your saves stay." : "Every setting goes back to its default, the controls too. Your disc and your saves stay.", {"Reset", "Keep My Settings"}, 1, [](int i) {
+        if (s_from == FROM_OPTIONS && (!i || s_from_page == "!reset")) s_action = ACT_RESUME; if (i) return; if (s_from == FROM_OPTIONS) s_native = OPT_DEFAULTS, s_native_yes = true; const Settings old = g_settings; g_settings = Settings(); g_settings.gs_threads = old.gs_threads; g_settings.iso = old.iso; g_settings.setup_done = old.setup_done; g_settings.features_url = old.features_url; g_settings.gfx_picked = old.gfx_picked; g_settings.division = old.division; g_settings.mod_iso = old.mod_iso; gfx_use_recommended(); apply_video(); resize_window_to_aspect(); settings_changed(); pages_again(); toast("All settings are back to their defaults"); }); break;
     case ACT_RECOMMENDED: gfx_use_recommended(); apply_video(); settings_changed(); toast(std::string(kPresetNames[gfx_recommended_now()]) + " set, the preset for your graphics card"); break;
+    case ACT_RESET_PAGE: ask_reset_page(); break;
+    case ACT_NATIVE: case ACT_NATIVE + 1: case ACT_NATIVE + 2: case ACT_NATIVE + 3: case ACT_NATIVE + 4: case ACT_NATIVE + 5: case ACT_NATIVE + 6: case ACT_NATIVE + 7: case ACT_NATIVE + 8: s_native = act - ACT_NATIVE; s_native_yes = false; s_action = ACT_RESUME; break;
     case ACT_RESET_IMAGE: g_settings.brightness = 0; g_settings.contrast = 100; g_settings.saturation = 100; g_settings.gamma = 100; g_settings.crt = 0; g_settings.film_look = 0; g_settings.film_amount = 100; g_settings.vignette = 0; g_settings.grain = 0; settings_changed(); toast("Image settings reset"); break;
     case ACT_FIELD_KEYS: open_page_kind(6); break;
     case ACT_RESET_KEYS: { const Settings d; std::memcpy(g_settings.key, d.key, sizeof d.key); std::memcpy(g_settings.pad, d.pad, sizeof d.pad); settings_changed(); toast("Controls reset"); break; }
@@ -1494,7 +1537,8 @@ static void run_menu() {
     Loan loan;
     s_menu = true; s_action = -1; s_anim = 0;
     if (!std::getenv("MVP_GUI_PAGE")) { s_bind = -1; s_dlg.open = false;
-        s_view = V_HUB; s_hub_sel = 0; if (s_launcher && (!g_settings.setup_done || !s_launch_ok)) setup_open(0, !g_settings.setup_done); if (s_div_opens) div_open(); if (s_field_opens) open_page_kind(6); }
+        s_view = V_HUB; s_hub_sel = 0; if (s_launcher && (!g_settings.setup_done || !s_launch_ok)) setup_open(0, !g_settings.setup_done); if (s_div_opens) { div_open(); if (s_div_turn) s_div_sel = (s_div_sel + s_div_turn + 3) % 3; } if (s_field_opens) open_page_kind(6);
+        if (!s_launcher) { build_pages(); if (s_from) { const bool all = s_from_page == "!reset"; open_page_named(all ? "System" : s_from_page.c_str()); if (all) s_action = ACT_RESET; } else if (s_view == V_HUB) open_page(0), s_view = V_HUB; } }
     std::memset(s_tap_key, 0, sizeof s_tap_key); std::memset(s_tap_pad, 0, sizeof s_tap_pad);
     view_changed(); g_pad[0].buttons = 0; g_fast_forward = false; feel_rest(); SDL_ShowCursor(SDL_ENABLE);
     u64 opened = host_time_ns(), close_t = 0, dir_t = 0; bool closing = false; int dir = -1, held_key = 0;
@@ -1522,6 +1566,7 @@ static void run_menu() {
                 case SDL_SCANCODE_Q: nav = 7; break;
                 case SDL_SCANCODE_TAB: nav = e.key.keysym.mod & KMOD_SHIFT ? 7 : 6; break;
                 case SDL_SCANCODE_DELETE: case SDL_SCANCODE_A: nav = 8; break;
+                case SDL_SCANCODE_R: nav = 9; break;
                 case SDL_SCANCODE_F1: if (!s_launcher) s_action = ACT_RESUME; break;
                 default: if (!e.key.repeat) handle_common_key(e.key.keysym.scancode);
                 }
@@ -1533,7 +1578,8 @@ static void run_menu() {
                 case SDL_CONTROLLER_BUTTON_DPAD_LEFT: nav = 2; break;
                 case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: nav = 3; break;
                 case SDL_CONTROLLER_BUTTON_A: nav = 4; break;
-                case SDL_CONTROLLER_BUTTON_B: case SDL_CONTROLLER_BUTTON_Y: nav = 5; break;             // (the game's menus go back with Triangle, others with Circle)
+                case SDL_CONTROLLER_BUTTON_Y: nav = s_view == V_PAGE && !s_pages[s_page].kind && !g_settings.menu_back && !s_dlg.open ? 9 : 5; break;      // (a page of settings: back to its defaults; circle goes back)
+                case SDL_CONTROLLER_BUTTON_B: nav = 5; break;             // (the game's menus go back with Triangle, others with Circle)
                 case SDL_CONTROLLER_BUTTON_X: nav = 8; break;
                 case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: nav = 6; break;
                 case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: nav = 7; break;
@@ -1584,14 +1630,14 @@ static void run_menu() {
             }
             menu_music_update(closing ? 0.0f : vol); art_preview();
         }
-        if (s_launcher) mod_disc_tick();
+        if (s_launcher) mod_disc_tick(); else menu_test();
         if (s_action >= 0) menu_action(closing, close_t);
         if (s_pages_dirty) {                                 // something changed what a page says: build it again, stay on the same row
             s_pages_dirty = false; const int kind = s_pages[s_page].kind, page = s_page, sel = s_sel; const std::string label = page_items() ? s_pages[page].items[sel].label : "";
             if (kind) s_pages[page] = make_page(kind); else { build_pages(); s_page = std::min(page, (int)s_pages.size() - 1); }
             s_sel = std::min(sel, page_items() - 1); for (int i = 0; i < page_items(); i++) if (s_pages[s_page].items[i].label == label) s_sel = i;
         }
-        settings_keep(false); pics_tick();
+        settings_keep(false); pics_tick(); if (!s_launcher) { extern void snd_menu_poll(); snd_menu_poll(); }      // (the launcher has music of its own)
         static bool waited = false; if (s_launcher && !waited) { waited = sb_have(s_view == V_HUB || s_view == V_DIV ? SB_ART : SB_FIELD) && sb_have(SB_SHEET) && sb_have(SB_CLAY) && sb_have(SB_RAIL) || host_time_ns() - opened > 4000000000ull; if (waited) opened = host_time_ns(); }       // the first picture is on its way: stay black until it is there
         double t_open = s_launcher && !waited ? 0 : (host_time_ns() - opened) / 1e9;
         const double d_open = s_launcher ? 0.55 : 0.18, d_close = s_launcher ? 0.45 : 0.14;   // the launcher fades from / to black
@@ -1607,9 +1653,9 @@ static void run_menu() {
         if (now) s_pres->request_capture();
         present(s_menu);
         if (now) { screenshot_window(shot); s_menu = false; }   // GUI self-test
-        if (!g_settings.vsync) SDL_Delay(12);
+        if (!s_pres->holds_up(g_settings.vsync)) SDL_Delay(12);
     }
-    s_mouse_x = s_mouse_y = -1; s_mouse_down = false; s_cursor_t = 1; s_div_opens = s_field_opens = false; pad_forget();
+    s_mouse_x = s_mouse_y = -1; s_mouse_down = false; s_cursor_t = 1; s_div_opens = s_field_opens = false; s_from = FROM_KEY; pad_forget();
 }
 
 // Shown before the game starts (settings + importing the disc). Returns false if the player quit.
@@ -1647,6 +1693,7 @@ bool frontend_launcher(std::string& iso_path, const std::string& elf_path, bool 
 // The movie at the start, when a mod brings one (movies/intro.mpg): it takes the place of the old game's logo and intro. Any key or button ends it.
 bool g_own_intro = false;
 void frontend_intro() {
+    extern void title_log(const char*, ...); struct Told { ~Told() { title_log("the intro is over"); } } told; static const double most = std::getenv("MVP_INTRO_MOST") ? std::atof(std::getenv("MVP_INTRO_MOST")) : 1e9;      // (tests: skipped after so many seconds)
     if (g_quick) { g_own_intro = true; return; }
     if (g_headless || !s_win || !g_settings.intro_movies) return;
     const std::string f = art_file("movies/intro.mpg", false); if (f.empty()) return;
@@ -1663,6 +1710,7 @@ void frontend_intro() {
             if (e.type == SDL_KEYDOWN && !e.key.repeat && !key) handle_common_key(e.key.keysym.scancode);
             if ((key || e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_MOUSEBUTTONDOWN) && host_time_ns() - began > 400000000ull) skip = true;      // (not the press that started the game)
         }
+        if (host_time_ns() - began > most * 1e9) skip = true;
         if (skip || !px) return !skip;
         int dw, dh; s_pres->drawable_size(dw, dh); DstRect r{0, 0, dw, dh};
         if ((long long)dw * h > (long long)dh * w) { r.w = (int)((long long)dh * w / h); r.x = (dw - r.w) / 2; } else { r.h = (int)((long long)dw * h / w); r.y = (dh - r.h) / 2; }
@@ -1677,14 +1725,15 @@ void frontend_intro() {
 
 // The game's files are still being read (ee_runtime.cpp): the title picture with the sign that something happens
 void frontend_wait(const std::atomic<bool>& ready) {
-    if (g_headless || !s_win) return; const u64 t0 = host_time_ns(); int n = 0; if (!s_boot_t) s_boot_t = t0;
+    extern bool gpu_preparing(); if (g_headless || !s_win) return; const u64 t0 = host_time_ns(); int n = 0; if (!s_boot_t) s_boot_t = t0;
     do {
         SDL_Event e; while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) { settings_keep(true); host_end("window closed"); }
             if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) pads_scan(true); else if (e.type == SDL_KEYDOWN && !e.key.repeat) handle_common_key(e.key.keysym.scancode);
         }
-        present(false); n++; if (!g_settings.vsync) SDL_Delay(8);
-    } while (!ready);
+        static const char* shot = std::getenv("MVP_WAIT_SHOT"); const bool pic = shot && host_time_ns() - t0 > 4000000000ull; if (pic) s_pres->request_capture();      // (tests: a picture of it after 4 seconds)
+        present(false); if (pic) { screenshot_window(shot); shot = nullptr; } n++; if (!s_pres->holds_up(g_settings.vsync)) SDL_Delay(8);
+    } while (!ready || gpu_preparing());
     fprintf(stderr, "[boot] %d pictures in %.2f s while the disc was read\n", n, (host_time_ns() - t0) / 1e9);
 }
 
@@ -1698,7 +1747,12 @@ bool frontend_idle(u64 now, u64 next) {
     if (!gt_picture_done()) return false; const u64 f = g_gs_frame; if (f == s_early_frame || gs_display_version() == s_shown_version) return false;
     static int bad = 0; if (f != done_frame) { if (bad > 0) bad--; done_frame = f; done_at = now; const float d = (float)((now - s_vb_at) / 1e6); s_early_at = std::max(d + .3f, s_early_at - .02f); }
     const float span = (float)(kernel_vblank_ns() / 1e6), left = (float)((next - now) / 1e6); if (s_early_at > span * .75f || left < cost + 1.f) { bad = 40; return false; } if (bad > 0) return false; if ((now - s_vb_at) / 1e6f < s_early_at) return false;      // (too close to the vblank: it is shown there, as ever, and so are the next forty, or they would come now sooner, now later)
-    s_early_frame = f; s_last_present = now; pad_log_step(f, 1); present(false); pad_log_step(f, 2); const float t = (float)((host_time_ns() - now) / 1e6); cost += (std::min(t, 8.f) - cost) * .1f; return true;
+    s_early_frame = f; s_last_present = now; pad_log_step(f, 1); { Live live; present(false); } pad_log_step(f, 2); const float t = (float)((host_time_ns() - now) / 1e6); cost += (std::min(t, 8.f) - cost) * .1f; return true;
+}
+// The drawing thread has nothing to do: behind the title the game may be reading something for a second and doesn't get here at all. The ring turns on
+void frontend_ring() {
+    if (!t_context || s_menu || g_headless || !s_win || g_photo || g_game_frames >= 2000 || s_win_shot_frame >= 0) return; const u64 now = host_time_ns();
+    if (now - s_last_present < 30000000ull || !(s_boot_t || title_waits() > 0)) return; s_last_present = now; Live live; present(false);
 }
 void frontend_vsync() {
     if (g_headless || !s_win) return;
@@ -1722,16 +1776,19 @@ void frontend_vsync() {
     // slow GPU one redraw can outlast a vblank, the next one is then already due and the game would never get to run.
     static u64 s_present_cost = 0;
     // (Until the game's first picture there is nothing to show, so the picture always counts as changed.)
-    const u64 slow_gap = s_present_cost > 25000000ull ? s_present_cost * 4 : 0;
-    if ((!changed || s_boot_t) && now - s_last_present < std::max<u64>(s_boot_t ? 16000000ull : 100000000ull, slow_gap)) return;
+    const u64 slow_gap = s_present_cost > 18000000ull ? s_present_cost * 4 : 0;
+    const bool ring = s_boot_t || title_waits() > 0;
+    if ((!changed || s_boot_t) && now - s_last_present < std::max<u64>(ring ? 16000000ull : 100000000ull, slow_gap)) return;
     s_last_present = now;
     bool want_shot = s_win_shot_frame >= 0 && (long long)g_game_frames >= s_win_shot_frame;
     struct Shot { bool on; Shot(bool b) : on(b) { if (on) dt_borrow(); } ~Shot() { if (on) dt_return(); } } shot_loan(want_shot);
     if (want_shot) s_pres->request_capture();
-    present(false); { extern u64 g_gs_frame; pad_log_step(g_gs_frame, 2); }
+    // (while it starts the game doesn't wait for this picture either: half of its time went into that. If the drawing thread has something to do still, the next one will be shown)
+    if (s_boot_t && !want_shot && dt_active() && g_game_frames < 400 && !std::getenv("MVP_BOOT_WAIT")) { extern bool dt_free(); if (dt_free()) dt_post([] { Live live; present(false); }); } else
+    { Live live; present(false); } { extern u64 g_gs_frame; pad_log_step(g_gs_frame, 2); }
     if (!s_hidden_t) s_hidden_t = now;
     if (g_quick && (s_back[IMG_HUB].w || now - s_hidden_t > 3000000000ull)) { static bool told = false; if (!told) { told = true; if (s_hidden) { SDL_ShowWindow(s_win); SDL_RaiseWindow(s_win); s_hidden = false; present(false); } std::remove(kHandover); } }
-    s_present_cost = host_time_ns() - now;
+    { static u64 before = 0; const u64 took = host_time_ns() - now; s_present_cost = std::min(took, before); before = took; }      // (the lesser of the last two: after a single slow one, when the driver had something to prepare, the title stood still four times as long again)
     if (want_shot) {             // MVP_WIN_SHOT=FRAME[:path]; a path with %d: one every MVP_WIN_SHOT_EVERY frames (default 600)
         if (s_win_shot_path.find("%d") != std::string::npos) {
             char p[512]; std::snprintf(p, sizeof p, s_win_shot_path.c_str(), (int)g_game_frames);
@@ -1747,7 +1804,7 @@ bool g_quick = false;
 
 bool g_own_intro = false; void frontend_intro() {} void frontend_wait(const std::atomic<bool>& ready) { while (!ready) std::this_thread::sleep_for(std::chrono::milliseconds(5)); } u64 g_window_ns = 0, g_input_ns = 0;
 void frontend_init() { g_headless = true; }
-void frontend_vsync() {}
+void frontend_vsync() {} void frontend_ring() {}
 bool frontend_idle(u64, u64) { return false; } bool frontend_can_lend() { return true; } void frontend_context(bool) {}
 bool frontend_launcher(std::string&, const std::string&, bool) { return true; }
 

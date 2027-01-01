@@ -85,6 +85,8 @@ static bool vk_load_instance(VkInstance inst) {
 }
 #include "gs_gpu.h"
 #include "present.h"
+#include "pace.h"
+#include "settings.h"
 #include "ee_runtime.h"
 #include <cstdio>
 #include <cstring>
@@ -1127,6 +1129,8 @@ public:
         uint32_t npm = 0; vkGetPhysicalDeviceSurfacePresentModesKHR(V.phys, V.surface, &npm, nullptr);
         std::vector<VkPresentModeKHR> pms(npm); vkGetPhysicalDeviceSurfacePresentModesKHR(V.phys, V.surface, &npm, pms.data());
         VkPresentModeKHR pm = VK_PRESENT_MODE_FIFO_KHR;
+        if (vsync && pace_on() && !(g_settings.fullscreen && g_settings.fs_exclusive)) for (VkPresentModeKHR m : pms) if (m == VK_PRESENT_MODE_MAILBOX_KHR) pm = m;      // (the newest picture, without waiting and without tearing: see pace.cpp)
+        mode = pm;
         if (!vsync) for (VkPresentModeKHR m : pms) { if (m == VK_PRESENT_MODE_MAILBOX_KHR) { pm = m; break; } if (m == VK_PRESENT_MODE_IMMEDIATE_KHR) pm = m; }
         VkSwapchainCreateInfoKHR si{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
         si.surface = V.surface; si.minImageCount = std::max(caps.minImageCount, std::min(3u, caps.maxImageCount ? caps.maxImageCount : 3u));
@@ -1159,6 +1163,7 @@ public:
         return true;
     }
     bool can_lend() const override { return true; }
+    VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR; bool holds_up(bool v) const override { return v && mode == VK_PRESENT_MODE_FIFO_KHR; }
     void set_vsync(bool on) override { if (on != vsync) { vsync = on; want_recreate = true; } }
     void set_ui_image(int id, const u32* px, int w, int h) override {
         if (id < 0 || id >= kUiImages) return;

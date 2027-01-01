@@ -21,7 +21,7 @@ static bool cal_summer(int day) { int y, m, d; cal_date(day, y, m, d); return da
 // how far a clock is from New York's: E eastern, C central, M mountain, A Arizona, P Pacific, H Hawaii, K Alaska
 static int wire_zone(char z, int day) { const bool s = cal_summer(day); return z == 'C' ? -60 : z == 'M' ? -120 : z == 'A' ? (s ? -180 : -120) : z == 'P' ? -180 : z == 'K' ? -240 : z == 'H' ? (s ? -360 : -300) : 0; }
 static char wire_state(const std::string& st) { static const char* const T[] = {"C AL AR IA IL KS LA MN MO MS ND NE OK SD TN TX WI", "M CO ID MT NM UT WY", "A AZ", "P CA NV OR WA", "H HI", "K AK"}; if (st.size() == 2) for (const char* t : T) if (const char* p = std::strstr(t + 1, st.c_str()); p && p[-1] == ' ') return t[0]; return 'E'; }
-static char wire_school(const std::string& n) {                          // where a school is, by the beginning of its name ('=': the whole name)
+static char wire_school(const std::string& shown) { const std::string n = school_was(shown);                         // where a school is, by the beginning of its name ('=': the whole name)
     static const char* const T[] = {
         "=Southern;=Texas;=Miami (OH)", "CAlabama;Auburn;Arkansas;LSU;Louisiana;Tulane;Mississippi;Miss.;Ole Miss;Southern Miss;Vanderbilt;Memphis;Middle Tennessee;Missouri;Kansas;Oklahoma;Texas;TCU;Baylor;Rice;Houston;UTSA;SMU;Iowa;Nebraska;Minnesota;Wisconsin;Illinois;Northwestern;Troy;South Alabama;UAB;Samford;Creighton;Omaha;Wichita;"
         "Dallas;Oral Roberts;Abilene;Lamar;McNeese;Nicholls;Southeastern;Grambling;=Southern;Jackson State;Alcorn;Prairie View;Central Arkansas;Evansville;Bradley;Southern Illinois;SIUE;UIC;Valparaiso;Belmont;Lipscomb;Austin Peay;Murray;Western Kentucky;North Alabama;Jacksonville State;UT ;UTRGV;Tennessee Tech;Tarleton;Stephen F;Sam Houston;Incarnate;"
@@ -89,12 +89,12 @@ static BcScore wire_score(const WireGame& g, int now, int zone) {
     const int left = std::max(3, (int)((1 - f) * S.minutes * 60)); char w[24]; std::snprintf(w, sizeof w, "%d:%02d ", left / 60, left % 60); s.when = w + wire_ord(part + 1); return s;
 }
 // ---- how good somebody is in a season (0 to 1)
-static double wire_form(uint32_t season, int league, const WireTeam& t, int tier = 0) { return std::min(1., std::max(0., .5 * (wire_mix(wire_mix(season * 31 + (uint32_t)league, 9), t.name) % 10007) / 10007. + (tier == 2 ? .5 : tier == 1 ? .3 : .08))); }
+static double wire_form(uint32_t season, int league, const WireTeam& t, int tier = 0) { return std::min(1., std::max(0., .5 * (wire_mix(wire_mix(season * 31 + (uint32_t)league, 9), school_was(t.name)) % 10007) / 10007. + (tier == 2 ? .5 : tier == 1 ? .3 : .08))); }
 static double wire_edge(uint32_t season, int league, const WireTeam& a, const WireTeam& b, int ta = 0, int tb = 0) { return 1.1 * (wire_form(season, league, b, tb) - wire_form(season, league, a, ta)); }
 // ---- the days of the leagues
 struct WireBook {                                                       // all schools of the game's data by name, for the logos and conferences
     std::vector<WireTeam> all; std::map<std::string, size_t> at; void set(std::vector<WireTeam> v) { all = std::move(v); at.clear(); for (size_t i = 0; i < all.size(); i++) { all[i].zone = wire_school(all[i].name); at[all[i].name] = i; } }
-    WireTeam get(const std::string& n, const std::string& conf = "") const { WireTeam t; const auto i = at.find(n); if (i != at.end()) t = all[i->second]; else { t.name = n; t.zone = wire_school(n); } t.rank = 0; if (!conf.empty()) t.conf = conf; return t; }
+    WireTeam get(const std::string& data, const std::string& conf = "") const { const std::string n = school_now(data); WireTeam t; const auto i = at.find(n); if (i != at.end()) t = all[i->second]; else { t.name = n; t.zone = wire_school(n); } t.rank = 0; if (!conf.empty()) t.conf = conf; return t; }
 };
 template <class T> static void wire_mixup(std::vector<T>& v, uint32_t seed) { WireDice D(seed); for (size_t i = v.size(); i > 1; i--) std::swap(v[i - 1], v[(size_t)D.of((int)i)]); }
 // two sides that meet several times: who wins goes on; the games of the day asked for are added

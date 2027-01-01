@@ -8,15 +8,21 @@ No emulator and nothing to set up. Bring your own PS2 disc image and play.
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**0.25 Beta 1 is the first public beta.** Expect a few rough edges, and [tell us](#something-broke) when you find one.
+**MVP 27 College Baseball is in public beta.** Expect a few rough edges, and [tell us](#something-broke) when you find one.
 
 [How to Play](#how-to-play) · [College Baseball 27](#college-baseball-27-by-elchibo) · [Features](#features) · [Presentation](#two-ways-to-watch) · [Zone Hitting](#zone-hitting-beta) · [Controls](#controls) · [What's Tested](#whats-tested) · [What's Next](#whats-next) · [Credits](#credits)
+
+## Source Code
+
+The full source is in this repository: [`runtime`](runtime) is the game's engine on PC, [`tools`](tools) has the recompiler and the release tools, and [`docs`](docs) has the controls and credits. [BUILDING.md](BUILDING.md) shows how to build it with your own disc.
+
+Our own code is under the [MIT License](LICENSE). Some files come, whole or in part, from alexsharkey32-cyber's MVP 2005 recomp; his parts are not covered by it and stay his. [NOTICE](NOTICE) lists them, and everything else that has its own terms.
 
 ## What You Need
 
 - Windows 10 or 11, 64-bit
 - Your own MVP 07 NCAA Baseball disc image for PS2 (USA, SLUS-21582): `.iso`, `.chd`, `.cso` or `.zso`
-- The original disc, without a mod on it. The mod is already in the download.
+- The **original** disc image, not the College Baseball 27 ISO. The mod is already in the download.
 
 | | Minimum | Recommended |
 | --- | --- | --- |
@@ -105,7 +111,7 @@ Choose the look before a game. It can't change while one is going on.
 
 Zone Hitting is our take on the PCI from MLB The Show. You move a reticle to where the ball will cross the plate and swing on time. **Where** you aim and **when** you swing decide what comes off the bat.
 
-It's an option, not the default. Turn it on under **Settings > Hitting > Hitting Style**. The computer always bats the classic way.
+It's an option, not the default. Turn it on under **Settings > Controls > Hitting Style**. The computer always bats the classic way.
 
 **The reticle has three parts:**
 - **Center:** the sweet spots. The top one is for fly balls, the middle one for line drives, the bottom one for ground balls.
@@ -239,7 +245,6 @@ Most of our testing so far was on Windows 11 with an RTX 4060 Ti and a DualSense
 ## What's Next
 
 **In the next beta**
-- Video settings inside the game's own Options menu
 - A cinematic camera
 - More tuning for Zone Hitting
 - Fixes for whatever you report
@@ -254,7 +259,7 @@ Windows comes first. The others follow one at a time, when they're ready.
 
 ## Something Broke?
 
-Press **Report a Bug** in the launcher or under **Extras** in the main menu, or come by the [Discord](https://discord.gg/FUzqGM2cvf). Attach the newest file from the `logs` folder. It usually tells us what happened.
+Press **Report a Bug** in the launcher or under **Extras** in the main menu, or come by the [Discord](https://discord.gg/FUzqGM2cvf). Attach the log: `mvp07.log` next to `MVP27.exe`, or with RecompLauncher `mvp27.log` in the `logs` folder. It usually tells us what happened.
 
 For rosters, uniforms, ballparks and ideas for the mod, go to [@ElChibo's Discord](https://discord.gg/sGXHyPnSCp).
 

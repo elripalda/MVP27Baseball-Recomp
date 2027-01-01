@@ -6,7 +6,7 @@ https://github.com/alexsharkey32-cyber/mvp-2005-recomp-source
 His parts stay his. Nothing in this repository puts a license on them or passes on rights to them. If you want to use them, ask him.
 These files come from his source, whole or in part. The number says how much of each file is still the same, line for line:
 
-   56 %  CMakeLists.txt
+   47 %  CMakeLists.txt
    84 %  runtime/include/ee_context.h
    86 %  runtime/include/ee_mmi.h
    89 %  runtime/include/ee_ops.h
@@ -14,25 +14,25 @@ These files come from his source, whole or in part. The number says how much of 
   100 %  runtime/include/gs.h
    83 %  runtime/include/iop.h
    42 %  runtime/include/pad.h
-   38 %  runtime/include/settings.h
+   37 %  runtime/include/settings.h
   100 %  runtime/include/vu0_inline.h
    99 %  runtime/include/vu1_core.h
    97 %  runtime/src/ee_hw.cpp
    63 %  runtime/src/ee_interp.cpp
-   72 %  runtime/src/ee_kernel.cpp
-   74 %  runtime/src/ee_runtime.cpp
+   70 %  runtime/src/ee_kernel.cpp
+   64 %  runtime/src/ee_runtime.cpp
   100 %  runtime/src/font_data.h
-   25 %  runtime/src/frontend.cpp
+   23 %  runtime/src/frontend.cpp
     6 %  runtime/src/frontend_menu.inc
    21 %  runtime/src/frontend_setup.inc
   100 %  runtime/src/fs_util.cpp
    95 %  runtime/src/game_art.cpp
    75 %  runtime/src/game_art.h
    96 %  runtime/src/gl_funcs.h
-   71 %  runtime/src/gs.cpp
+   69 %  runtime/src/gs.cpp
    63 %  runtime/src/gs_dma.cpp
-   35 %  runtime/src/gs_gpu.cpp
-   71 %  runtime/src/gs_gpu.h
+   29 %  runtime/src/gs_gpu.cpp
+   68 %  runtime/src/gs_gpu.h
     2 %  runtime/src/hle.cpp
    99 %  runtime/src/installer.cpp
   100 %  runtime/src/installer.h
@@ -43,22 +43,22 @@ These files come from his source, whole or in part. The number says how much of 
    70 %  runtime/src/iop_snd.cpp
    98 %  runtime/src/ipu.cpp
   100 %  runtime/src/ipu_vlc.inc
-   57 %  runtime/src/iso.cpp
+   56 %  runtime/src/iso.cpp
    97 %  runtime/src/loc_patch.cpp
   100 %  runtime/src/loc_patch.h
-   47 %  runtime/src/menu_music.cpp
-   54 %  runtime/src/menu_music.h
+   45 %  runtime/src/menu_music.cpp
+   50 %  runtime/src/menu_music.h
    96 %  runtime/src/metal.mm
     1 %  runtime/src/mod_iso.cpp
    76 %  runtime/src/music_import.cpp
    66 %  runtime/src/music_import.h
-   55 %  runtime/src/paths.cpp
+   54 %  runtime/src/paths.cpp
    31 %  runtime/src/png.cpp
-   60 %  runtime/src/present.h
-   76 %  runtime/src/present_gl.cpp
+   56 %  runtime/src/present.h
+   67 %  runtime/src/present_gl.cpp
    82 %  runtime/src/present_sdl.cpp
-   56 %  runtime/src/settings.cpp
-   76 %  runtime/src/snd_mix.cpp
+   49 %  runtime/src/settings.cpp
+   69 %  runtime/src/snd_mix.cpp
    18 %  runtime/src/ui.cpp
    40 %  runtime/src/ui.h
   100 %  runtime/src/vk/common.glsl
@@ -76,8 +76,8 @@ These files come from his source, whole or in part. The number says how much of 
   100 %  runtime/src/vk/fxaa.frag.inc
    94 %  runtime/src/vk/gs.frag
    21 %  runtime/src/vk/gs.frag.inc
-  100 %  runtime/src/vk/gs.vert
-  100 %  runtime/src/vk/gs.vert.inc
+   85 %  runtime/src/vk/gs.vert
+   99 %  runtime/src/vk/gs.vert.inc
   100 %  runtime/src/vk/quad.vert
   100 %  runtime/src/vk/quad.vert.inc
    68 %  runtime/src/vk/resample.frag
@@ -87,7 +87,7 @@ These files come from his source, whole or in part. The number says how much of 
   100 %  runtime/src/vk/ui.vert
   100 %  runtime/src/vk/ui.vert.inc
    89 %  runtime/src/vu1.cpp
-   97 %  runtime/src/vulkan.cpp
+   96 %  runtime/src/vulkan.cpp
   100 %  runtime/tests/test_ops.cpp
   100 %  tools/bigfile.py
   100 %  tools/datafile.py
@@ -102,7 +102,7 @@ These files come from his source, whole or in part. The number says how much of 
   100 %  tools/vudis.py
 
 EVERYTHING ELSE THAT IS OURS
-No license has been chosen for these parts yet. Until there is one, all rights are reserved.
+These parts are under the MIT License, see LICENSE. That includes our own additions to the files listed above, but not the original parts of those files. Without their author's permission, the MIT License doesn't let you use those files as a whole.
 
 WORK BY OTHERS
 runtime/third_party and the single files named in docs/CREDITS.txt come with their own licenses, which are kept beside them or at their top.

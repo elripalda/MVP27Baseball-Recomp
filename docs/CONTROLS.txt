@@ -10,7 +10,7 @@ Contact swing             Left stick down + Cross *            Circle
 Check swing               tap Cross                            tap the swing button
 Bunt                      R3                                   Triangle
 Aim                       Left stick                           Left stick
-BATTING WITH "ZONE (BETA)" (Settings > Hitting > Hitting Style)
+BATTING WITH "ZONE (BETA)" (Settings > Controls > Hitting Style)
 Move the reticle          Left stick                           Left stick
 Swing                     Cross (always a full swing)          Cross (always a full swing)
 Power swing               hold R2 + Cross                      Square

@@ -9,21 +9,22 @@
 #include "settings.h"
 namespace {
 struct Preset { int res, aa, aniso, sharp, tex, shadow, shade, field, blur; bool round; };
-const Preset kPresets[5] = {{}, {1, 1, 4, 0, 1, 0, 0, 0, 0, false}, {2, 4, 8, 0, 2, 1, 1, 1, 1, true}, {0, 3, 16, 5, 2, 2, 2, 1, 1, true}, {4, 5, 16, 10, 3, 3, 3, 2, 1, true}};
+const Preset kPresets[6] = {{}, {1, 1, 4, 0, 1, 0, 0, 0, 0, false}, {2, 4, 8, 0, 2, 1, 1, 1, 1, true}, {0, 3, 16, 5, 2, 2, 2, 1, 1, true}, {4, 5, 16, 10, 3, 3, 3, 2, 1, true}, {1, 4, 4, 0, 1, 0, 0, 0, 0, false}};      // (the last: Handheld, for a small screen and a processor and graphics card that share little power)
 std::string s_card; int s_mb = 0;
 int number_after(const std::string& s, const char* word) { size_t i = 0; while ((i = s.find(word, i)) != std::string::npos) { i += std::strlen(word); size_t k = i; while (k < s.size() && !std::isdigit((unsigned char)s[k]) && k - i < 4) k++; if (k < s.size() && std::isdigit((unsigned char)s[k])) return std::atoi(s.c_str() + k); } return 0; }
 }
 int gfx_preset_get() {
-    const Settings& S = g_settings; for (int i = 1; i < 5; i++) { const Preset& p = kPresets[i]; if (S.renderer == 1 && S.tex_replace && S.resolution == p.res && S.aa == p.aa && S.aniso == p.aniso && S.sharpen == p.sharp && S.tex_quality == p.tex && S.shadow_quality == p.shadow && S.shade_quality == p.shade && S.field_detail == p.field && (S.background_blur > 0) == (p.blur > 0) && S.round == p.round) return i; } return 0;
+    const Settings& S = g_settings; for (int i = 1; i < 6; i++) { const Preset& p = kPresets[i]; if (S.renderer == 1 && S.tex_replace && S.resolution == p.res && S.aa == p.aa && S.aniso == p.aniso && S.sharpen == p.sharp && S.tex_quality == p.tex && S.shadow_quality == p.shadow && S.shade_quality == p.shade && S.field_detail == p.field && (S.background_blur > 0) == (p.blur > 0) && S.round == p.round) return i; } return 0;
 }
 void gfx_preset_set(int v) {
-    if (v < 1 || v > 4) return; Settings& S = g_settings; const Preset& p = kPresets[v]; S.renderer = 1; S.internal_res = 0; S.tex_filter = 1; S.tex_enhance = 0; S.tex_replace = true;
+    if (v < 1 || v > 5) return; Settings& S = g_settings; const Preset& p = kPresets[v]; S.renderer = 1; S.internal_res = 0; S.tex_filter = 1; S.tex_enhance = 0; S.tex_replace = true;
     S.resolution = p.res; S.aa = p.aa; S.aniso = p.aniso; S.sharpen = p.sharp; S.tex_quality = p.tex; S.shadow_quality = p.shadow; S.shade_quality = p.shade; S.field_detail = p.field; if ((S.background_blur > 0) != (p.blur > 0)) S.background_blur = p.blur; S.round = p.round;
 }
 int gfx_recommended(const std::string& card, int mb) {
     std::string s; for (char c : card) s += (char)std::tolower((unsigned char)c); auto has = [&](const char* w) { return s.find(w) != std::string::npos; }; int r = 0;
+    if (const char* d = std::getenv("SteamDeck"); d && !std::strcmp(d, "1")) return 5;                     // (Steam says so, also to what runs in Proton)
     if (s.empty()) r = 2; else if (has("llvmpipe") || has("softpipe") || has("swiftshader") || has("microsoft basic") || has("gdi generic")) return 1;      // (no graphics card at all)
-    else if (has("vangogh") || has("custom gpu 0405") || has("custom gpu 0932") || has("steam deck")) return 2;                                              // Steam Deck: its small screen makes up for it
+    else if (has("vangogh") || has("custom gpu 0405") || has("custom gpu 0932") || has("steam deck")) return 5;                                              // Steam Deck
     else if (has("nvidia") || has("geforce") || has("quadro") || has("tesla")) {
         if (int n = number_after(s, "rtx"); n >= 2000 && n < 10000) { const int gen = n / 1000, tier = n % 100; r = tier < 60 ? 2 : (gen >= 4 && tier >= 80) || (gen == 3 && tier >= 90) ? 4 : 3; if (n == 2000 || n == 3000 || n == 4000 || n == 5000) r = 3; }      // (the last: workstation cards)
         else if (n) r = 3; else if (n = number_after(s, "gtx"); n >= 1600 && n < 1700) r = 2; else if (n >= 1000 && n < 1100) r = n >= 1080 ? 3 : n >= 1060 ? 2 : 1; else if (n >= 900 && n < 1000) r = n >= 970 ? 2 : 1; else if (n) r = 1; else r = mb >= 7500 ? 3 : mb >= 3800 ? 2 : 1;
@@ -42,4 +43,4 @@ void gfx_card_found(const std::string& card, int mb) {
     g_settings.gfx_picked = true; gfx_use_recommended(); settings_save(settings_path());
 }
 int gfx_recommended_now() { return s_card.empty() ? 0 : gfx_recommended(s_card, s_mb); }
-void gfx_use_recommended() { const int r = gfx_recommended_now(); if (!r) return; gfx_preset_set(r); std::string s; for (char c : s_card) s += (char)std::tolower((unsigned char)c); if (s.find("vangogh") != std::string::npos || s.find("custom gpu 0") != std::string::npos) { g_settings.resolution = 1; } }      // (Steam Deck: 1280 x 800 is all its screen shows)
+void gfx_use_recommended() { const int r = gfx_recommended_now(); if (!r) return; gfx_preset_set(r); }

@@ -111,9 +111,9 @@ void hle_throwing();
 u16 g_pad_down = 0;                                       // what is held now, on either pad (hle_field_load)
 static float s_early = 0; static u16 s_early_b = 0; static u16 s_scripted = 0, s_hidden = 0; static u8 s_sticks = 0; static u64 s_vblank_at = 0; bool g_pad_late = false; static void pad_write(int port);
 void pad_vsync(u64 vsync) {
-    parse_script(); hle_throwing(); { extern void feel_read(); feel_read(); }
+    parse_script(); hle_throwing(); { extern void title_hurry(); extern u64 g_title_ready; if (!g_title_ready) title_hurry(); } { extern void feel_read(); feel_read(); }
     extern u64 g_game_frames; vsync = g_game_frames;       // scripts are timed in game frames
-    { extern bool g_quick, gs_main_menu(); extern u64 g_title_at; static u64 at = 0, seen = 0; if (g_title_at != seen) seen = g_title_at, at = vsync + 12; if (g_quick && g_title_at && vsync >= at && !gs_main_menu()) { pad_script_press("START", 3); at = vsync + 200; } }                 // started for another division: on to the main menu
+    { extern bool g_quick, gs_main_menu(); extern u64 g_title_at; static u64 at = 0, seen = 0; if (g_title_at != seen) seen = g_title_at, at = vsync + 12; { extern u64 g_title_ready; static bool ready = false; if (g_title_ready && !ready) ready = true, at = vsync + 6; } if (g_quick && g_title_at && vsync >= at && !gs_main_menu()) { pad_script_press("START", 3); at = vsync + 200; } }                 // started for another division: on to the main menu
     { extern bool g_movie_skip; extern u64 g_movie_skip_end; static u64 at = 0; if (g_movie_skip) { extern u64 g_movie_black; const u32 film = ee_rd<u32>(0x85ee00); if (vsync > g_movie_skip_end || (vsync + 570 > g_movie_skip_end && film >= 0x100000 && film < 0x7ffffc0 && !ee_rd<u32>(film))) { g_movie_skip = false; g_movie_black = vsync + 3; } }   // over (or it never began)
       if (g_movie_skip && vsync >= at) { pad_script_press("START", 3); at = vsync + 12; } }
     // MVP_INPUT_MS=1: times are milliseconds of wall-clock time since start; presses last 330 ms

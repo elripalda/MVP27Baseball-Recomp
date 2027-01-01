@@ -7,6 +7,7 @@
 #include "image.h"
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -68,7 +69,19 @@ struct Block { std::shared_ptr<std::vector<u8>> d; u64 used = 0; };
 // (never taken down: the thread may outlive the end of the program)
 static auto& s_blk_mx = *new std::mutex; static auto& s_blk_cv = *new std::condition_variable; static auto& s_blk = *new std::unordered_map<u64, Block>; static u64 s_blk_tick = 0;
 static auto& s_src = *new std::vector<std::shared_ptr<Src>>; static auto& s_src_of = *new std::unordered_map<std::string, int>;          // number 0 is the disc
+// Each layout of a mod is a file of its own, and there are hundreds of them. A Mac app may only have 256 files open at once: with all of them kept open, a layout could no longer be read as a game began to load
+// and the game crashed on what it had not got. So only the ones used last stay open (and the disc); the others are opened again when something of them is asked for that isn't in memory
+static auto& s_src_path = *new std::unordered_map<int, std::string>; static auto& s_src_used = *new std::unordered_map<int, u64>; static const size_t FILES_OPEN = 64;
 static auto& s_blk_want = *new std::deque<u64>; static auto& s_warm = *new std::deque<std::pair<u64, u64>>; static u64 s_warm_after = 0; static size_t s_warm_of = 0; static bool s_blk_thread = false;
+static std::shared_ptr<Src> src_get(int n) {                                                                              // (with the lock held) nothing: it can't be opened
+    if (n < 0 || (size_t)n >= s_src.size()) return nullptr; const auto p = s_src_path.find(n); if (p == s_src_path.end()) return s_src[(size_t)n];      // the disc
+    if (!s_src[(size_t)n]) {
+        auto f = std::make_shared<Src>(); if (!f->open(p->second)) { static int said = 0; if (said++ < 20) fprintf(stderr, "[iso] can't open %s: %s\n", p->second.c_str(), std::strerror(errno)); return nullptr; }
+        if (s_src_used.size() >= FILES_OPEN) { int old = -1; for (auto& u : s_src_used) if ((size_t)u.first != s_warm_of && (old < 0 || u.second < s_src_used[old])) old = u.first; if (old >= 0) { s_src[(size_t)old] = nullptr; s_src_used.erase(old); } }      // (who is reading it right now still has it)
+        s_src[(size_t)n] = f;
+    }
+    s_src_used[n] = ++s_blk_tick; return s_src[(size_t)n];
+}
 static std::shared_ptr<std::vector<u8>> block_make(const std::shared_ptr<Src>& f, u64 k) {
     auto d = std::make_shared<std::vector<u8>>(BLOCK); d->resize(f->at((k & 0xffffffffffull) * BLOCK, d->data(), BLOCK)); return d;
 }
@@ -90,12 +103,12 @@ static void block_thread() {
     }
 }
 static bool cached(int n, u64 off, u8* dst, size_t len) {
-    std::unique_lock<std::mutex> lk(s_blk_mx); if ((size_t)n >= s_src.size() || !s_src[(size_t)n]) return false;
+    std::unique_lock<std::mutex> lk(s_blk_mx); if ((size_t)n >= s_src.size()) return false;
     if (!s_blk_thread) { s_blk_thread = true; std::thread(block_thread).detach(); }
     while (len) {
         const u64 b = off / BLOCK, k = (u64)n << 40 | b; const size_t in = (size_t)(off % BLOCK), c = std::min(len, BLOCK - in); auto i = s_blk.find(k); std::shared_ptr<std::vector<u8>> d;
         if (i != s_blk.end()) { i->second.used = ++s_blk_tick; d = i->second.d; }
-        else { const std::shared_ptr<Src> f = s_src[(size_t)n]; s_warm_after = host_time_ns() + 300000000ull; lk.unlock(); d = block_make(f, k); lk.lock(); if (!s_blk.count(k)) block_put(k, d); }
+        else { const std::shared_ptr<Src> f = src_get(n); if (!f) return false; s_warm_after = host_time_ns() + 300000000ull; lk.unlock(); d = block_make(f, k); lk.lock(); if (!s_blk.count(k)) block_put(k, d); }
         bool more = false; for (u64 a = 1; a <= 2; a++) if (d->size() == BLOCK && !s_blk.count(k + a) && std::find(s_blk_want.begin(), s_blk_want.end(), k + a) == s_blk_want.end()) { s_blk_want.push_back(k + a); more = true; }
         if (more) s_blk_cv.notify_one();
         if (d->size() < in + c) return false;
@@ -105,7 +118,7 @@ static bool cached(int n, u64 off, u8* dst, size_t len) {
 }
 static bool read_host(const std::string& path, u64 off, u8* dst, size_t n) {
     int k = 0; { std::lock_guard<std::mutex> lk(s_blk_mx); auto i = s_src_of.find(path); if (i != s_src_of.end()) k = i->second; }
-    if (!k) { auto f = std::make_shared<Src>(); if (!f->open(path)) return false; std::lock_guard<std::mutex> lk(s_blk_mx); if (s_src.empty()) s_src.emplace_back(); s_src.push_back(f); k = s_src_of[path] = (int)s_src.size() - 1; }
+    if (!k) { std::lock_guard<std::mutex> lk(s_blk_mx); if (s_src.empty()) s_src.emplace_back(); s_src.emplace_back(); k = s_src_of[path] = (int)s_src.size() - 1; s_src_path[k] = path; }      // (opened when it is read)
     return cached(k, off, dst, n);
 }
 static bool read_bytes_at(u64 off, u8* dst, size_t n);
@@ -176,7 +189,7 @@ void iso_warm() {
     MEMORYSTATUSEX m = {}; m.dwLength = sizeof m; if (!GlobalMemoryStatusEx(&m) || m.ullAvailPhys < (6ull << 30)) return;
 #endif
     std::vector<std::pair<u64, u64>> v; u64 sum = 0;
-    if (s_iso && s_iso->packed) { u8 b; if (!read_host(s_iso->path, 0, &b, 1)) return; std::lock_guard<std::mutex> lk(s_blk_mx); s_warm_of = (size_t)s_src_of[s_iso->path]; s_warm.assign(1, {0, std::min<u64>(s_src[s_warm_of]->f.size, 4096ull << 20)}); s_blk_cv.notify_one(); rlog("iso", "the %s is read ahead", s_iso->kind); return; }
+    if (s_iso && s_iso->packed) { u8 b; if (!read_host(s_iso->path, 0, &b, 1)) return; std::lock_guard<std::mutex> lk(s_blk_mx); s_warm_of = (size_t)s_src_of[s_iso->path]; const auto f = src_get((int)s_warm_of); if (!f) return; s_warm.assign(1, {0, std::min<u64>(f->f.size, 4096ull << 20)}); s_blk_cv.notify_one(); rlog("iso", "the %s is read ahead", s_iso->kind); return; }
     for (const char* dir : {"DATA/FRONTEND/", "DATA/DATABASE/", "DATA/LOGOS", "DATA/"}) for (auto it = s_files.lower_bound(dir); it != s_files.end() && it->first.compare(0, std::strlen(dir), dir) == 0; ++it) {
         const u64 o = (u64)it->second.orig_lba * 2048, n = it->second.orig_size; const std::string e = it->first.size() > 4 ? it->first.substr(it->first.size() - 4) : "";
         if (!n || n > (400u << 20) || e == ".PSS" || e == ".MPC" || it->first.find("MOVIE") != std::string::npos) continue; bool had = false; for (auto& w : v) had |= w.first == o; if (had || sum + n > (3072ull << 20)) continue; sum += n; v.push_back({o, n});
@@ -518,7 +531,7 @@ int iso_find(const char* path, u32* lba, u32* size) {
 
 void iso_close() {
     s_iso = nullptr; s_files.clear(); s_dirs.clear(); s_over.clear(); s_over_next = 0; s_over_lo = s_over_first = 0xffffffff;
-    std::lock_guard<std::mutex> lk(s_blk_mx); s_blk.clear(); s_src.clear(); s_src_of.clear(); s_blk_want.clear(); s_warm.clear();
+    std::lock_guard<std::mutex> lk(s_blk_mx); s_blk.clear(); s_src.clear(); s_src_of.clear(); s_src_path.clear(); s_src_used.clear(); s_blk_want.clear(); s_warm.clear();
 }
 
 // Launcher: checks that path is the user's MVP 07 NCAA Baseball disc (USA, SLUS-21582) and, if elf_out is set,
@@ -563,7 +576,7 @@ static std::string check_disc(const char* path, const char* elf_out) {
             return "This is a different game (" + id + "). " + WANT;
         }
     }
-    static const char* const MOD = "This disc image already has a mod on it. Choose your original, unchanged MVP 07 NCAA Baseball disc: College Baseball 27 comes with this game and is put on by itself.";
+    static const char* const MOD = "This ISO has a mod on it. Choose the original, unmodded MVP 07 NCAA Baseball ISO. You don't need the College Baseball 27 ISO: the mod is already in this game and gets added for you.";
     const u64 end = (u64)[] { u32 e = 0; for (auto& f : s_files) e = std::max(e, f.second.lba + (f.second.size + 2047) / 2048); return e; }() * 2048;
     if (s_iso->bytes < end) { g_disc_problem = 3; return "This disc image is incomplete: it has " + mb(s_iso->bytes) + ", and the disc has " + mb(std::max(end, image_promised(*s_iso))) + ". The copy or the download stopped too early. Make it again."; }
     for (const char* n : {"D1.ELF", "D2.ELF", "PS2DI2.BIN"}) if (s_files.count(n)) { g_disc_problem = 4; return MOD; }

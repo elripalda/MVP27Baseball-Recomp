@@ -57,7 +57,7 @@ void gpu_tex_free(unsigned id);
 void gpu_set_aniso(int level);                  // 0/1 off, 2..16 anisotropic filtering                 // deleted after the batches using it have run
 void gpu_stats();
 // native-resolution copies of the whole target (VRAM <-> GPU): colour RGBA8 and depth as z / 2^32
-bool gpu_read_native(std::vector<u32>& col, std::vector<float>* depth);
+bool gpu_read_native(std::vector<u32>& col, std::vector<float>* depth); bool gpu_read_native_late(std::vector<u32>& col);      // (late: the picture before this one, without waiting for the graphics card; false: there is none yet)
 void gpu_write_native(const u32* col, const float* depth);   // depth may be null (colour only)
 
 // A small off-screen buffer the game draws the picture into and then uses as a texture (bloom, every frame).
@@ -104,7 +104,7 @@ struct GpuBackend {
     virtual bool light(int look) { return false; }                          // the finished 3D picture in the main target gets another light (setting "light"), before anything of the screen's own layer is drawn over it
     virtual void end_flush() {}                                             // free textures released since the last flush
     virtual bool read(int x0, int y0, int w, int h, std::vector<u32>& out) = 0;
-    virtual bool read_native(std::vector<u32>& col, std::vector<float>* depth) = 0;
+    virtual bool read_native(std::vector<u32>& col, std::vector<float>* depth) = 0; virtual bool read_native_late(std::vector<u32>&) { return false; }
     virtual void write_native(const u32* col, const float* depth) = 0;
     virtual unsigned tex_create(const u32* rgba, int w, int h) = 0;
     virtual void tex_free(unsigned id) = 0;                                 // deferred to end_flush

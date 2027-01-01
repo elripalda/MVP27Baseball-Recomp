@@ -6,12 +6,14 @@
 #include "gl_funcs.h"
 #include "settings.h"
 #include "present.h"
+#include "pace.h"
 #include "gfx_preset.h"
 #include "ee_runtime.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 
 #define GL_DEFINE(ret, name, args) PFN_##name name = nullptr;
 namespace gl { GL_FUNCS(GL_DEFINE) }
@@ -180,11 +182,13 @@ void main() { v_uv = vec2(gl_VertexID == 1 ? 2.0 : 0.0, gl_VertexID == 2 ? 2.0 :
 static const char* kPageFS = R"(#version 330 core
 uniform sampler2D u_tex; uniform float u_a; in vec2 v_uv; out vec4 o;
 void main() { o = vec4(texture(u_tex, v_uv).rgb, u_a); })";
+// Asking the driver by name, thirty times a picture, makes one that draws on a thread of its own (Mesa on Steam Deck, NVIDIA) stop and answer each time: once is enough
+static GLint where_is(GLuint prog, const char* name) { static std::unordered_map<u64, GLint> known; const u64 k = (u64)(uintptr_t)name << 16 ^ prog; const auto i = known.find(k); return i != known.end() ? i->second : known[k] = glGetUniformLocation(prog, name); }
 class GLPresenter : public Presenter {
 public:
     bool can_over() const override { return p_over != 0; }
     void draw_over(int dw, int dh, const DstRect& dst) {
-        if (over.empty() || dst.w <= 0) return; glUseProgram(p_over); auto at = [&](const char* n) { return glGetUniformLocation(p_over, n); }; const GLint rc = at("u_rect"), uv = at("u_uv"), tn = at("u_turn"), al = at("u_a"), fr = at("u_free"), cn = at("u_c"), rg = at("u_rgb"); glUniform1i(at("u_tex"), 0); bool light = false; glUniform1i(fr, 0); glUniform3f(rg, 1, 1, 1); int was = 0;
+        if (over.empty() || dst.w <= 0) return; glUseProgram(p_over); auto at = [&](const char* n) { return where_is(p_over, n); }; const GLint rc = at("u_rect"), uv = at("u_uv"), tn = at("u_turn"), al = at("u_a"), fr = at("u_free"), cn = at("u_c"), rg = at("u_rgb"); glUniform1i(at("u_tex"), 0); bool light = false; glUniform1i(fr, 0); glUniform3f(rg, 1, 1, 1); int was = 0;
         glUniform4f(at("u_dst"), (float)dst.x / dw * 2 - 1, 1 - (float)dst.y / dh * 2, (float)dst.w / dw * 2, (float)dst.h / dh * 2); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glEnable(GL_SCISSOR_TEST); glScissor(dst.x, dh - dst.y - dst.h, dst.w, dst.h); glActiveTexture(GL_TEXTURE0);
         for (const BcQuad& q : over) { if (light != (q.add != 0)) { light = !light; glBlendFunc(GL_SRC_ALPHA, light ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA); } if (q.free || was) { glUniform1i(fr, q.free); glUniform3f(rg, (q.rgb >> 16 & 255) / 255.f, (q.rgb >> 8 & 255) / 255.f, (q.rgb & 255) / 255.f); was = q.free; } if (q.free) glUniform3fv(cn, 4, q.c[0]); glBindTexture(GL_TEXTURE_2D, q.tex); tex_params(GL_LINEAR); glUniform4f(rc, q.x, q.y, q.x + q.w, q.y + q.h); glUniform4f(uv, q.u0, q.v0, q.u1, q.v1); glUniform4f(tn, q.cx, q.cy, std::cos(q.turn), std::sin(q.turn)); glUniform1f(al, q.a); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }
         glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
@@ -192,7 +196,7 @@ public:
     SDL_Window* win = nullptr;
     SDL_GLContext ctx = nullptr;
     GLuint vao = 0, ui_vbo = 0, game_tex = 0, font_tex = 0;
-    GLuint ui_img[kUiImages] = {};
+    GLuint ui_img[kUiImages] = {}, no_img = 0;
     GLuint p_smaa[3] = {}, sm_area = 0, sm_search = 0, sm_fb[2] = {}, sm_t[2] = {}; int sm_w = 0, sm_h = 0; bool sm_bad = false;
     GLuint p_fxaa = 0, p_resample = 0, p_final = 0, p_ui = 0, p_over = 0;
     GLuint fb1 = 0, fb1_tex = 0, fb2s[KeptPictures::N] = {}, fb2t[KeptPictures::N] = {}; KeptPictures kept; int fb2ws[KeptPictures::N] = {}, fb2hs[KeptPictures::N] = {};
@@ -262,8 +266,9 @@ public:
         return true;
     }
     bool can_lend() const override { return true; }
+    bool can_late_swap() const override { return !g_settings.lower_delay; }      // (Lower Input Delay marks the picture after its swap)
     void context(bool here) override { if (SDL_GL_MakeCurrent(win, here ? ctx : nullptr)) rlog("video", "the context could not change threads: %s", SDL_GetError()); }
-    void set_vsync(bool on) override { SDL_GL_SetSwapInterval(on ? 1 : 0); }
+    int interval = -1; void set_vsync(bool) override { interval = -1; }        // (swap() sets it)
     void set_ui_image(int id, const u32* px, int w, int h) override {
         if (id < 0 || id >= kUiImages) return;
         if (!w) { if (ui_img[id]) glDeleteTextures(1, &ui_img[id]); ui_img[id] = 0; return; }
@@ -297,8 +302,8 @@ public:
         return true;
     }
     void quad(GLuint prog, float x0, float y0, float x1, float y1, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1) {
-        glUniform4f(glGetUniformLocation(prog, "u_rect"), x0, y0, x1, y1);
-        glUniform4f(glGetUniformLocation(prog, "u_uv"), u0, v0, u1, v1);
+        glUniform4f(where_is(prog, "u_rect"), x0, y0, x1, y1);
+        glUniform4f(where_is(prog, "u_uv"), u0, v0, u1, v1);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
     void frame(int dw, int dh, const DstRect& dst, const PostParams& pp, const UiBatch& ui) override {
@@ -319,10 +324,10 @@ public:
                 glBindFramebuffer(GL_FRAMEBUFFER, fb1); glViewport(0, 0, sw, sh);
                 glUseProgram(p_fxaa);
                 glBindTexture(GL_TEXTURE_2D, src); tex_params(GL_LINEAR);
-                glUniform1i(glGetUniformLocation(p_fxaa, "u_tex"), 0);
-                glUniform2f(glGetUniformLocation(p_fxaa, "u_rcp"), 1.0f / sw, 1.0f / sh);
-                glUniform1f(glGetUniformLocation(p_fxaa, "u_span"), pp.aa >= 2 ? 16.0f : 8.0f);
-                glUniform1f(glGetUniformLocation(p_fxaa, "u_reduce"), pp.aa >= 2 ? 1.0f / 256 : 1.0f / 128);
+                glUniform1i(where_is(p_fxaa, "u_tex"), 0);
+                glUniform2f(where_is(p_fxaa, "u_rcp"), 1.0f / sw, 1.0f / sh);
+                glUniform1f(where_is(p_fxaa, "u_span"), pp.aa >= 2 ? 16.0f : 8.0f);
+                glUniform1f(where_is(p_fxaa, "u_reduce"), pp.aa >= 2 ? 1.0f / 256 : 1.0f / 128);
                 quad(p_fxaa, -1, -1, 1, 1, 0, 0, 1, 1);          // no flip: fb1 stores rows like the source
                 src = fb1_tex;
             }
@@ -335,28 +340,28 @@ public:
             tex_params(pp.scale_filter == 0 ? GL_NEAREST : GL_LINEAR);
             int mode = pp.scale_filter;
             if (mode == 3 && sw <= dst.w && sh <= dst.h) mode = 2;      // area only matters when shrinking; enlarge with bicubic
-            glUniform1i(glGetUniformLocation(p_resample, "u_tex"), 0);
-            glUniform2f(glGetUniformLocation(p_resample, "u_src"), (float)sw, (float)sh);
-            glUniform2f(glGetUniformLocation(p_resample, "u_dst"), (float)dst.w, (float)dst.h);
-            glUniform1i(glGetUniformLocation(p_resample, "u_mode"), mode);
+            glUniform1i(where_is(p_resample, "u_tex"), 0);
+            glUniform2f(where_is(p_resample, "u_src"), (float)sw, (float)sh);
+            glUniform2f(where_is(p_resample, "u_dst"), (float)dst.w, (float)dst.h);
+            glUniform1i(where_is(p_resample, "u_mode"), mode);
             quad(p_resample, -1, -1, 1, 1, 0, 0, 1, 1);
             // 3. sharpen + colour + CRT into the window (flip: fb2 row 0 = picture top)
             glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, dw, dh);
             glUseProgram(p_final);
             glBindTexture(GL_TEXTURE_2D, fb2_tex); tex_params(GL_LINEAR);
-            glUniform1i(glGetUniformLocation(p_final, "u_tex"), 0);
-            glUniform2f(glGetUniformLocation(p_final, "u_size"), (float)dst.w, (float)dst.h);
-            glUniform1f(glGetUniformLocation(p_final, "u_sharp"), pp.sharpen);
-            glUniform4f(glGetUniformLocation(p_final, "u_color"), pp.brightness, pp.contrast, pp.saturation, 0);
-            glUniform1f(glGetUniformLocation(p_final, "u_gamma"), pp.gamma);
-            glUniform1i(glGetUniformLocation(p_final, "u_crt"), pp.crt);
-            glUniform1f(glGetUniformLocation(p_final, "u_lines"), (float)pp.native_lines);
+            glUniform1i(where_is(p_final, "u_tex"), 0);
+            glUniform2f(where_is(p_final, "u_size"), (float)dst.w, (float)dst.h);
+            glUniform1f(where_is(p_final, "u_sharp"), pp.sharpen);
+            glUniform4f(where_is(p_final, "u_color"), pp.brightness, pp.contrast, pp.saturation, 0);
+            glUniform1f(where_is(p_final, "u_gamma"), pp.gamma);
+            glUniform1i(where_is(p_final, "u_crt"), pp.crt);
+            glUniform1f(where_is(p_final, "u_lines"), (float)pp.native_lines);
             float x0 = (float)dst.x / dw * 2 - 1, x1 = (float)(dst.x + dst.w) / dw * 2 - 1;
             float y1 = 1 - (float)dst.y / dh * 2, y0 = 1 - (float)(dst.y + dst.h) / dh * 2;
             quad(p_final, x0, y0, x1, y1, 0, 1, 1, 0);
             if (pp.ghost > 0 && kept.held >= 0 && fb2ws[kept.held] == dst.w && fb2hs[kept.held] == dst.h) {      // the page before, fading away
                 glBindTexture(GL_TEXTURE_2D, fb2t[kept.held]); tex_params(GL_LINEAR); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                glUniform4f(glGetUniformLocation(p_final, "u_color"), pp.brightness, pp.contrast, pp.saturation, 1 - pp.ghost);
+                glUniform4f(where_is(p_final, "u_color"), pp.brightness, pp.contrast, pp.saturation, 1 - pp.ghost);
                 const float in = (1 - 1 / std::max(1.f, pp.ghost_zoom)) / 2; quad(p_final, x0, y0, x1, y1, in, 1 - in, 1 - in, in); glDisable(GL_BLEND);
             }
         }
@@ -377,15 +382,16 @@ public:
         typedef void* (*Fence)(unsigned, unsigned); typedef unsigned (*Wait)(void*, unsigned, unsigned long long); typedef void (*Drop)(void*); static const Fence mark = (Fence)SDL_GL_GetProcAddress("glFenceSync"); static const Wait wait = (Wait)SDL_GL_GetProcAddress("glClientWaitSync"); static const Drop drop = (Drop)SDL_GL_GetProcAddress("glDeleteSync");
         static void* last = nullptr; const bool one = mark && wait && drop && g_settings.lower_delay;      // (only with Lower Input Delay: in a player's log pictures were missed with it, 53 to 57 in a second instead of 60)
         if (!one && last && drop) { drop(last); last = nullptr; } if (one && last) { wait(last, 1, 40000000ull); drop(last); last = nullptr; }
-        SDL_GL_SwapWindow(win); if (one) last = mark(0x9117, 0);
+        if (!late_swap) swap(); if (one) last = mark(0x9117, 0);
     }
+    void swap() override { extern void title_seen(); title_seen(); const int want = pace_fake() ? 0 : pace_interval(); if (want != interval) SDL_GL_SetSwapInterval(interval = want); pace_swap([this] { SDL_GL_SwapWindow(win); }); }
     // The menu: every finished picture is kept, and after a change of page the last one from before fades away over the new ones
     void page_fade(int dw, int dh, const PostParams& pp) {
         if (!pp.page_keep) { if (pg_t[0]) { glDeleteTextures(2, pg_t); pg_t[0] = pg_t[1] = 0; } pg_have = false; return; }
         if (!pg_t[0] || pg_w != dw || pg_h != dh) { if (!pg_t[0]) glGenTextures(2, pg_t); for (int i = 0; i < 2; i++) { glBindTexture(GL_TEXTURE_2D, pg_t[i]); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, dw, dh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); tex_params(GL_NEAREST); } pg_w = dw; pg_h = dh; pg_have = false; }
         if (pp.page_stamp != pg_at) { pg_at = pp.page_stamp; pg_old = pg_have; std::swap(pg_t[0], pg_t[1]); }       // [0] the last picture, [1] the one that fades
         if (pp.page_ghost > 0 && pg_old) {
-            if (!p_page) p_page = program(kPageVS, kPageFS); glUseProgram(p_page); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, pg_t[1]); glUniform1i(glGetUniformLocation(p_page, "u_tex"), 0); glUniform1f(glGetUniformLocation(p_page, "u_a"), pp.page_ghost);
+            if (!p_page) p_page = program(kPageVS, kPageFS); glUseProgram(p_page); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, pg_t[1]); glUniform1i(where_is(p_page, "u_tex"), 0); glUniform1f(where_is(p_page, "u_a"), pp.page_ghost);
             glBindVertexArray(vao); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDrawArrays(GL_TRIANGLES, 0, 3); glDisable(GL_BLEND);
         }
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, pg_t[0]); glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, dw, dh); pg_have = true;
@@ -402,7 +408,7 @@ public:
         if (sm_w != w || sm_h != h) { for (int i = 0; i < 2; i++) { glBindTexture(GL_TEXTURE_2D, sm_t[i]); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); tex_params(GL_LINEAR); glBindFramebuffer(GL_FRAMEBUFFER, sm_fb[i]); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sm_t[i], 0); } sm_w = w; sm_h = h; }
         make_target(fb1, fb1_tex, fb1_w, fb1_h, w, h); const GLuint in0[3] = {src, sm_t[0], src}, in1[3] = {0, sm_area, sm_t[1]}, to[3] = {sm_fb[0], sm_fb[1], fb1};
         for (int i = 0; i < 3; i++) {
-            glBindFramebuffer(GL_FRAMEBUFFER, to[i]); glViewport(0, 0, w, h); if (i < 2) { glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT); } const GLuint P = p_smaa[i]; glUseProgram(P); auto at = [&](const char* n) { return glGetUniformLocation(P, n); };
+            glBindFramebuffer(GL_FRAMEBUFFER, to[i]); glViewport(0, 0, w, h); if (i < 2) { glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT); } const GLuint P = p_smaa[i]; glUseProgram(P); auto at = [&](const char* n) { return where_is(P, n); };
             glUniform4f(at("u_rt"), 1.f / w, 1.f / h, (float)w, (float)h); glUniform1i(at("u_tex"), 0); glUniform1i(at("u_area"), 1); glUniform1i(at("u_search"), 2);
             glActiveTexture(GL_TEXTURE0 + 2); glBindTexture(GL_TEXTURE_2D, i == 1 ? sm_search : 0); glActiveTexture(GL_TEXTURE0 + 1); glBindTexture(GL_TEXTURE_2D, in1[i]); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, in0[i]); if (i != 1) tex_params(GL_LINEAR);
             quad(P, -1, -1, 1, 1, 0, 0, 1, 1);
@@ -427,9 +433,11 @@ public:
         }
         glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glUseProgram(p_ui);
-        glUniform2f(glGetUniformLocation(p_ui, "u_screen"), (float)dw, (float)dh);
-        glUniform1i(glGetUniformLocation(p_ui, "u_font"), 0);
-        glUniform1i(glGetUniformLocation(p_ui, "u_img"), 1);
+        glUniform2f(where_is(p_ui, "u_screen"), (float)dw, (float)dh);
+        glUniform1i(where_is(p_ui, "u_font"), 0);
+        glUniform1i(where_is(p_ui, "u_img"), 1);
+        if (!no_img) { const u32 white = 0xffffffffu; glGenTextures(1, &no_img); glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, no_img); glPixelStorei(GL_UNPACK_ALIGNMENT, 4); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &white); tex_params(GL_LINEAR); }
+        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, no_img);      // never an empty place, also where there is only text so far: Apple's driver complains ("unit 1 ... unloadable")
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, font_tex);
         glBindBuffer(GL_ARRAY_BUFFER, ui_vbo);
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(uiv.size() * sizeof(float)), uiv.data(), GL_STREAM_DRAW);
