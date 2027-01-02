@@ -84,7 +84,7 @@ static void div_switch(int d) {
     // the title picture with the turning ring, until the new window is there
     const u64 began = host_time_ns(); s_menu = false; s_quick = true; s_quick_t = began; s_boot_t = began; s_boot_fade = true; s_cover_t = 0; g_quick = true;
     while (host_time_ns() - began < 30000000000ull) {
-        SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) host_end("window closed");
+        SDL_Event e; while (next_event(&e)) if (e.type == SDL_QUIT) host_end("window closed");
         present(false); if (host_time_ns() - began > 400000000ull && !file_exists(kHandover)) { SDL_Delay(120); break; }
         SDL_Delay(8);
     }

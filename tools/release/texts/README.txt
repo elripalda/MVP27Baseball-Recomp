@@ -23,9 +23,9 @@ Saves         memcards folder. The last ten states are kept in memcards-backup, 
 Music         Put songs into the Soundtrack folder. The text file in there says how.
 Buttons       Settings, Controls. PlayStation, Xbox and keyboard, all of them can be changed.
 
-THIS IS A BETA
+SOMETHING BROKE?
 Expect a few rough edges. Zone Hitting and frame rates over 60 are marked Beta or Experimental because they are.
-Something broke? In the launcher choose Report a Bug, or tell us on Discord: https://discord.gg/FUzqGM2cvf
+In the launcher choose Report a Bug, or tell us on Discord: https://discord.gg/FUzqGM2cvf
 Please send the log along. It helps more than anything else. It is the file mvp07.log next to MVP27.exe.
 If the game crashed and you have started it again since, send mvp07-1.log.
 With RecompLauncher: mvp27.log in the game's logs folder, or mvp27-1.log after a crash and a new start.

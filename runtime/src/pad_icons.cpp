@@ -21,7 +21,7 @@ void pad_pics_tick(bool pad_used, int kind, bool menus) {
     { std::lock_guard<std::mutex> lk(s_mx); if (!s_have || std::memcmp(s_keys, g_settings.key, sizeof s_keys)) { std::memcpy(s_keys, g_settings.key, sizeof s_keys); s_have = true; now = p == PIC_KEYS; } }
     static int style = -1, back = -1; if (style != g_settings.control_style || back != g_settings.menu_back) { style = g_settings.control_style; back = g_settings.menu_back; now = true; }
     { static int gone = 99; if (menus) gone = 0; else if (++gone < 20) menus = s_menus; }                      // (between two pages there is none for a moment)
-    if (menus != s_menus) { s_menus = menus; now |= p == PIC_KEYS; } if (p != s_pics) { s_pics = p; now = true; } if (now) s_serial++;
+    if (menus != s_menus) { s_menus = menus; now |= p == PIC_KEYS || control_style_ic(IC_L1) != IC_L1; } if (p != s_pics) { s_pics = p; now = true; } if (now) s_serial++;
 }
 
 // ---- outlines
@@ -41,6 +41,9 @@ void pad_pic_of(UiMask& m, int set, int ic, float x, float y, float h) { draw(m,
 
 // ---- keys
 std::string pad_key_label(int key) { return key_label_of(key); }
+std::string pad_square_word() {                                                                                  // what Square is called in a sentence, as things are now ("": Square)
+    if (s_pics == PIC_XBOX) return "X"; if (s_pics != PIC_KEYS) return ""; const std::string l = pad_key_label(pad_key_of(IC_SQUARE)); return l == "<" ? "Left Arrow" : l == ">" ? "Right Arrow" : l == "^" ? "Up Arrow" : l == "v" ? "Down Arrow" : l;
+}
 static bool arrow(const std::string& l) { return l.size() == 1 && std::strchr("<>^v", l[0]); }
 static bool mouse(const std::string& l) { return l.rfind("Mouse ", 0) == 0; }
 static float letters(const std::string& l) { return l.size() == 1 ? .74f : .60f; }                                // their em, by the key's height
@@ -120,9 +123,9 @@ std::string pad_pic_file(uint64_t hash, const std::string& file) {
 }
 const std::vector<uint64_t>& pad_pic_textures() { static const std::vector<uint64_t> v = [] { std::vector<uint64_t> o; for (const Spot& s : spots()) if (std::find(o.begin(), o.end(), s.hash) == o.end()) o.push_back(s.hash); for (uint64_t h : {0x84dfd4392ffa873aull, 0x018bbe9d28997a38ull, 0xecdcee32ef3f6230ull, 0xa1cf662325f6ad47ull}) o.push_back(h); return o; }(); return v; }
 bool pad_pic_patch(uint64_t hash, std::vector<uint32_t>& px, int w, int h) {
-    bool any = false; if (s_pics == PIC_PS && control_style_ic(IC_L1) == IC_L1) return false;
+    bool any = false; const bool field = !s_menus; if (s_pics == PIC_PS && (!field || control_style_ic(IC_L1) == IC_L1)) return false;      // (in the menus L1 is L1, whatever the control style does on the field)
     for (const Spot& s : spots()) if (s.hash == hash) {
-        const int ic = s.hash == 0x66cdb372d4b88281 || s.hash == 0xd8a96e66cb457984 ? control_style_ic(s.ic) : s.ic; if (s_pics == PIC_PS && ic == s.ic) continue; any = true; const int x0 = (int)std::lround(s.x * w), y0 = (int)std::lround(s.y * h), x1 = (int)std::lround((s.x + s.w) * w), y1 = (int)std::lround((s.y + s.h) * h); const bool all = s.w > .9f; std::vector<uint32_t> side; if (s.under == 2) for (int y = 0; y < h; y++) side.push_back(px[(size_t)y * w + std::min(w - 1, x1 + 1)]);
+        const int ic = field && (s.hash == 0x66cdb372d4b88281 || s.hash == 0xd8a96e66cb457984) ? control_style_ic(s.ic) : s.ic; if (s_pics == PIC_PS && ic == s.ic) continue; any = true; const int x0 = (int)std::lround(s.x * w), y0 = (int)std::lround(s.y * h), x1 = (int)std::lround((s.x + s.w) * w), y1 = (int)std::lround((s.y + s.h) * h); const bool all = s.w > .9f; std::vector<uint32_t> side; if (s.under == 2) for (int y = 0; y < h; y++) side.push_back(px[(size_t)y * w + std::min(w - 1, x1 + 1)]);
         for (int y = all ? 0 : y0; y < (all ? h : y1); y++) for (int x = all ? 0 : x0; x < (all ? w : x1); x++) px[(size_t)y * w + x] = s.under == 2 ? side[y] : s.col;
         const float ay = h / 100.f, ax = w / 100.f / s.flat, bw = s.w * 100 * s.flat, bh = s.h * 100; std::vector<uint8_t> c, d; { UiMask m(w, h); pad_pic(m, ic, s.x * 100 * s.flat, s.y * 100, bw, bh, ax, ay); m.finish(c); }
         if (s.under == 1) { UiMask m(w, h); const float g = 5.5f; pad_pic(m, ic, s.x * 100 * s.flat + g, s.y * 100 + g, bw - 2 * g, bh - 2 * g, ax, ay); m.finish(c); UiMask b(w, h); pad_pic(b, ic, s.x * 100 * s.flat, s.y * 100, bw, bh, ax, ay, true); b.finish(d); }

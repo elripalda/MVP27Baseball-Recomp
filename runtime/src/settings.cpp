@@ -63,6 +63,7 @@ void sim_timing_frame(u64 now) {
         return;
     }
     if (!cur || cur > limit) { cur = limit; kernel_set_refresh(cur); set_dt(60.0 / cur); w_t = 0; }
+    { extern bool sim_fast(); if (sim_fast()) { w_t = 0; g_effective_hz = cur; return; } }      // (days are simulated: that says nothing about the rate this computer can keep)
     if (!w_t) { w_t = now; w_ticks = g_sim_ticks; w_frames = frames; }
     double el = (now - w_t) / 1e9;
     if (el >= 1.0) {
@@ -94,6 +95,7 @@ std::string settings_path() {
 
 // One table drives loading, saving and range checks.
 struct Field { const char* key; int* i; bool* b; int lo, hi; };
+bool settings_mac_rules();
 static std::vector<Field> fields() {
     Settings& s = g_settings;
     std::vector<Field> v = {
@@ -114,6 +116,7 @@ static std::vector<Field> fields() {
         {"pci_test", nullptr, &s.pci_test, 0, 1}, {"background_blur", &s.background_blur, nullptr, 0, 2}, {"rosters", &s.rosters, nullptr, 0, 2}, {"commentary", nullptr, &s.commentary, 0, 1}, {"launcher", nullptr, &s.launcher, 0, 1}, {"intro_movies", nullptr, &s.intro_movies, 0, 1}, {"ai", &s.ai, nullptr, 0, 1}, {"team", &s.team, nullptr, -1, 29}, {"quick_look", &s.quick_look, nullptr, 0, 1}, {"menu_music", nullptr, &s.menu_music, 0, 1}, {"menu_size", &s.menu_size, nullptr, 70, 110}, {"menu_back", &s.menu_back, nullptr, 0, 1}, {"scorebug", &s.scorebug, nullptr, 0, 1}, {"swing_feedback", nullptr, &s.swing_feedback, 0, 1}, {"skip_pitch", &s.skip_pitch, nullptr, 0, 1}, {"pad_feel", &s.pad_feel, nullptr, 0, 2}, {"trigger_feel", nullptr, &s.trigger_feel, 0, 1}, {"light_bar", nullptr, &s.light_bar, 0, 1}, {"ticker", &s.ticker, nullptr, 0, 2}, {"camera_back", &s.camera_back, nullptr, 0, 2}, {"lighting", &s.light, nullptr, 0, 4}, {"round", nullptr, &s.round, 0, 1}, {"weather", &s.weather, nullptr, 0, 4}, {"hour", &s.hour, nullptr, 0, 3}, {"theme", nullptr, &s.theme, 0, 1}, {"theme_volume", &s.theme_volume, nullptr, 0, 100}, {"throwing", &s.throwing, nullptr, 0, 1}, {"button_icons", &s.button_icons, nullptr, 0, 3}, {"control_style", &s.control_style, nullptr, 0, 1}, {"lower_input_delay", nullptr, &s.lower_delay, 0, 1}, {"pitching_camera", &s.pitching_camera, nullptr, 0, 2}, {"batting_camera", &s.batting_camera, nullptr, 0, 2}, {"check_updates", nullptr, &s.check_updates, 0, 1}, {"fight_songs", nullptr, &s.fight_songs, 0, 1}, {"uniforms", &s.uniforms, nullptr, 0, 1}, {"stadiums", &s.stadiums, nullptr, 0, 1}, {"portraits", nullptr, &s.portraits, 0, 1}, {"head_shapes", nullptr, &s.head_shapes, 0, 1}, {"sim_league", &s.sim_league, nullptr, 0, 1},
         {"volume", &s.volume, nullptr, 0, 100}, {"mute", nullptr, &s.mute, 0, 1}, {"setup_done", nullptr, &s.setup_done, 0, 1}, {"mod_iso", nullptr, &s.mod_iso, 0, 1}, {"division", &s.division, nullptr, 1, 3},
     };
+    if (settings_mac_rules()) v.push_back({"mac_sizes", &s.mac_sizes, nullptr, 0, 9});      // (only in a Mac's file. Other versions pass over a line they do not know)
     static const char* const kKeys[BIND_COUNT] = {"key_cross", "key_circle", "key_square", "key_triangle", "key_l1", "key_r1", "key_l2", "key_r2", "key_l3", "key_r3", "key_up", "key_down", "key_left", "key_right", "key_start", "key_select",
         "key_lstick_up", "key_lstick_down", "key_lstick_left", "key_lstick_right", "key_rstick_up", "key_rstick_down", "key_rstick_left", "key_rstick_right", "key_fast_forward"};
     static const char* const kPads[BIND_PADS] = {"pad_cross", "pad_circle", "pad_square", "pad_triangle", "pad_l1", "pad_r1", "pad_l2", "pad_r2", "pad_l3", "pad_r3", "pad_up", "pad_down", "pad_left", "pad_right", "pad_start", "pad_select"};
@@ -159,10 +162,11 @@ static int number_of(bool pad, const char* n) {            // -1: nobody knows i
 static bool as_bool(const char* v) { return !std::strcmp(v, "1") || !std::strcmp(v, "true") || !std::strcmp(v, "on") || !std::strcmp(v, "yes"); }
 
 static int s_step_for[2] = {-1, 0};      // the smoothing and the resolution that auto_step was found out with
+bool settings_save(const std::string& path);
 bool settings_load(const std::string& path) {
     FILE* f = std::fopen(path.c_str(), "r");
     if (!f) return false;
-    g_settings.version = 0; bool own_picture = false, picked = false;
+    g_settings.version = 0; g_settings.mac_sizes = 0; bool own_picture = false, picked = false;
     auto fs = fields();
     char line[1200];
     while (std::fgets(line, sizeof line, f)) {
@@ -195,8 +199,12 @@ bool settings_load(const std::string& path) {
         static const int was[BIND_COUNT] = {29, 27, 4, 22, 20, 26, 30, 31, 32, 33, 82, 81, 80, 79, 40, 229, 12, 14, 13, 15, 96, 90, 92, 94, 43}; if (g_settings.version < 6 && !std::memcmp(g_settings.key, was, sizeof was)) { const Settings d; std::memcpy(g_settings.key, d.key, sizeof was); }
     }
     if (g_settings.version < 4) g_settings.pause_unfocused = false;       // (it stopped with every click beside the window)
+    bool to_save = false; if (settings_mac_rules() && g_settings.mac_sizes < 1) {      // High and Ultra were far too large for a Mac until Mac Test 4: only their size is changed, and only once. Who chooses it again after that keeps it
+        g_settings.mac_sizes = 1; to_save = true; const int r = g_settings.resolution, a = g_settings.aa; const bool ultra = r == 4 && a == 5, high = r == 0 && a == 3;
+        if (g_settings.gfx_picked && (ultra || high)) { g_settings.resolution = 2; g_settings.aa = 4; const int st = g_settings.auto_step; g_settings.auto_step = 0; std::fprintf(stderr, "[video] the old %s was too large for a Mac: resolution %d -> 2, aa %d -> 4, auto_step %d -> 0 (once; everything else stays)\n", ultra ? "Ultra" : "High", r, a, st); }      // (not picked yet: resolution 0 and aa 3 are only what an empty file begins with)
+    }
     g_settings.version = 8; s_step_for[0] = g_settings.aa; s_step_for[1] = g_settings.resolution;
-    return true;
+    if (to_save) settings_save(path); return true;
 }
 
 bool g_full_for_now = false;                        // full screen only because of RecompLauncher's Big Picture mode: the file keeps what the player has chosen
@@ -232,6 +240,15 @@ double settings_aspect() {
 int g_out_lines = 1080;                             // the picture's height in the window
 // How finely the game's 512 x 448 picture is drawn: across and down on their own, so that every pixel of a 1080p, 1440p or 4K
 // screen gets one of its own (a 16:9 picture needs more across than down)
+// The rules of a Mac (quality_step.h, gs_gpu.cpp)
+bool settings_mac_rules() {
+#if defined(__APPLE__)
+    return true;
+#else
+    static const bool t = std::getenv("MVP_MACSTEP") != nullptr; return t;      // (tests)
+#endif
+}
+bool settings_can_step() { return !g_settings.internal_res; }
 // Automatic Quality makes the picture smaller in steps, when the graphics card has to: first what is drawn finer than the window shows, then, rather than miss pictures, as far as the Low preset (1536 x 896)
 static bool one_smaller(int& over, int& down, int o0, int d0) { if (over * 3 >= down * 4 && over > o0) over--; else if (down > d0) down--; else if (over > o0) over--; else return false; return true; }
 int settings_size(bool gpu, int step, int* across, int* steps) {      // steps: how many of them there are

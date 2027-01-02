@@ -191,7 +191,15 @@ void pad_pump() {                                                     // window'
 void pad_key_tap(int scancode) {                                       // a key went down (and may be up again before anybody asks): where no thread looks after the keys
     if (s_keys_by_thread) return; PadSnap s = keys_to_snap(key_sdl); for (int i = 0; i < BIND_PADS; i++) if (g_settings.key[i] == scancode) s.buttons |= kBit[i]; pad_source(0, 1, s);
 }
-void pad_pump_events() { SDL_PumpEvents(); pad_pump(); }
+#include <functional>
+void host_on_main_stack(const std::function<void()>& f); void pad_pump_events() {
+#if defined(__APPLE__)
+    host_on_main_stack([] { try { SDL_PumpEvents(); } catch (...) { static int said = 0; if (said++ < 20) { std::fprintf(stderr, "[window] events for the controller: not done\n"); std::fflush(stderr); } } });
+#else
+    SDL_PumpEvents();
+#endif
+    pad_pump();
+}
 static u64 s_samples = 0;
 static void sampler() {
 #if defined(_WIN32)

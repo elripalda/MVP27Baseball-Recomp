@@ -28,6 +28,7 @@ struct Settings {
     int  aniso = 16;               // anisotropic filtering (GPU renderer): 0 off (PS2-exact), 2, 4, 8, 16
     int  tex_quality = 2, shadow_quality = 2, shade_quality = 2, field_detail = 1;      // 0 low, 1 medium, 2 high, 3 ultra; the shade between things: 0 off; the field: 0 plain, 1 high, 2 ultra
     int  auto_step = 0;           // how many steps the automatic quality had come down when the game was last played
+    int  mac_sizes = 1;           // a Mac: the sizes of the old High and Ultra have been looked after (settings_load); a new file has nothing to look after
     bool gfx_picked = false;      // the preset for this PC's graphics card has been set (gfx_preset.cpp): once, at the first start
     bool auto_quality = true;     // supersampling steps down by itself when the graphics card can't keep up
     int  aa = 3;                  // anti-aliasing: 0 off, 1 FXAA, 2 FXAA high quality (both on the finished picture), 3 supersampling (drawn finer: settings_internal_res)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes the public copy of the source: only what is on the list below, and nothing private in it.
 
-    python3 tools/release/make_source.py OUT_DIR [--readme README.md] [--words private.txt] [--disc "MVP 07 NCAA Baseball (USA).iso"]
+    python3 tools/release/make_source.py OUT_DIR [--readme OTHER.md] [--words private.txt] [--disc "MVP 07 NCAA Baseball (USA).iso"]
 
 OUT_DIR must not exist yet or be a copy made by this script. --words: words that must not appear anywhere, one per line.
 """
@@ -39,7 +39,7 @@ def wanted(rel):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("out")
-    p.add_argument("--readme")
+    p.add_argument("--readme", default=os.path.join(ROOT, "README.md"))
     p.add_argument("--words")
     p.add_argument("--disc")
     a = p.parse_args()
@@ -65,7 +65,7 @@ def main():
             data = s.encode("utf-8")
         os.makedirs(os.path.dirname(os.path.join(out, f)), exist_ok=True)
         open(os.path.join(out, f), "wb").write(data)
-    for name, src in (("README.md", a.readme), ("BUILDING.md", os.path.join(ROOT, "tools", "release", "texts", "BUILDING.md"))):
+    for name, src in (("README.md", a.readme), ("LICENSE", os.path.join(ROOT, "LICENSE")), ("BUILDING.md", os.path.join(ROOT, "tools", "release", "texts", "BUILDING.md"))):
         if src:
             shutil.copyfile(src, os.path.join(out, name))
             files.append(name)

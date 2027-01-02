@@ -16,6 +16,8 @@ For Windows, build with MinGW-w64: add `--toolchain mingw.cmake` to the `cmake` 
 
 Start `out/mvp07` and choose your disc image. Without the release's `mods` folder it plays MVP 07 as it was, with our settings.
 
+For Android, see [android/BUILDING.md](android/BUILDING.md).
+
 ## What Is Not in Here
 
 | Left out | Why |

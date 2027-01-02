@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.mvp27.baseball" android:versionCode="500" android:versionName="0.5" android:installLocation="auto">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true"/>
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <queries><package android:name="com.recomplauncher.app"/></queries>
+  <application android:label="MVP 27 Baseball" android:icon="@mipmap/icon" android:hasCode="true" android:isGame="true" android:appCategory="game" android:allowBackup="false" android:hardwareAccelerated="true" android:extractNativeLibs="true" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+    <activity android:name=".SetupActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <provider android:name="com.recomplauncher.savedoor.RecompSaveDoor" android:authorities="com.mvp27.baseball.recompsaves" android:exported="true">
+      <meta-data android:name="recomplauncher.saves" android:value="{external}/memcards;{external}/jukebox"/>
+    </provider>
+    <activity android:name=".MvpActivity" android:exported="false" android:process=":game" android:launchMode="singleTask" android:screenOrientation="sensorLandscape" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density"/>
+  </application>
+</manifest>

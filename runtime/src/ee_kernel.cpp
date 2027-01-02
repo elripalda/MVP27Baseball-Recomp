@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <thread>
 #include <atomic>
 #include <vector>
@@ -77,6 +78,9 @@ static const size_t HOST_STACK = 16 * 1024 * 1024;   // recompiled code recurses
 static void* s_main_fiber;
 #elif defined(MVP_FIBER)
 static void* s_sched_sp;
+#if defined(MVP_FIBER)
+static const std::function<void()>* s_host_fn = nullptr; static void* s_host_back = nullptr; static bool s_host_on = false;
+#endif
 #else
 static ucontext_t s_sched_uc;
 #endif
@@ -123,7 +127,7 @@ static const u32 INT_STACK_TOP = 0x0007fff0;
 static u64 VBLANK_NS = 16683333;                        // NTSC 59.94 Hz (settings fps_limit; MVP_TURBO=n divides it)
 static int s_turbo = 1;
 static u64 s_vblank_late_ns = 0;                        // how late the last vblank was delivered
-bool g_fast_forward = false;                            // frontend: hold Tab = run unthrottled
+static u64 s_calm_count = 0; bool g_fast_forward = false;                            // frontend: hold Tab = run unthrottled
 void kernel_set_refresh(int hz) {                       // 0 = unlimited
     if (hz <= 0) VBLANK_NS = 1000000;                   // 1000 Hz: effectively unthrottled
     else if (hz == 60) VBLANK_NS = 16683333;            // exact NTSC rate for "normal speed"
@@ -131,7 +135,7 @@ void kernel_set_refresh(int hz) {                       // 0 = unlimited
     VBLANK_NS /= s_turbo;
 }
 int kernel_turbo() { return s_turbo; }
-extern std::atomic<bool> g_skipping; u64 kernel_vblank_ns() { return g_fast_forward || g_skipping ? 1000000 : VBLANK_NS; }
+extern std::atomic<bool> g_skipping; bool sim_fast(); u64 kernel_vblank_ns() { return g_fast_forward || g_skipping || sim_fast() ? 1000000 : VBLANK_NS; }
 u64 kernel_vblank_late_ns() { return s_vblank_late_ns; }
 // Sleeping on the emulation thread. Windows only wakes a thread on its timer tick (1 to 15.6 ms, whatever was asked
 // for), and one overslept wait makes the game miss its vblank: half the frame rate. So: a high-resolution timer
@@ -184,14 +188,29 @@ void host_full_speed() {
 }
 #else
 void host_thread_cores(bool) {}
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+void host_paint_thread() { setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5); }      // (on Linux this is one thread's own; only downwards without special rights)
+#else
 void host_paint_thread() {}
+#endif
 int host_core() { return -1; }
 void host_sleep_ns(u64 ns) {
     static const u64 tick = std::getenv("MVP_TEST_COARSE_SLEEP") ? (u64)std::atoll(std::getenv("MVP_TEST_COARSE_SLEEP")) * 1000 : 0;   // test: Windows' timer tick, in us
     if (tick) { const u64 now = host_time_ns(); ns = ((now + ns) / tick + 1) * tick - now; }
     std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
 }
+#if defined(__linux__) && !defined(__ANDROID__)
+void host_full_speed() {                                // a sleep may end 50 us late by default, here as exactly as the system can. Threads started later inherit it
+    const bool ok = prctl(PR_SET_TIMERSLACK, 1000ul, 0ul, 0ul, 0ul) == 0; const char* d = std::getenv("SteamDeck"); const char* g = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
+    rlog("timer", "Linux%s%s, %s", d && *d == '1' ? ", Steam Deck" : "", g && *g ? ", gamescope" : "", ok ? "exact timer" : "timer as it was");
+}
+#else
 void host_full_speed() {}
+#endif
 #endif
 static const double HSYNC_NS = 63555.6;
 
@@ -257,7 +276,8 @@ int kernel_handlers(bool dmac, int cause, u32 fn) {          // 1: this function
     int n = 0; bool it = false; for (auto& h : dmac ? s_dmac : s_intc) if (h.cause == cause && h.enabled) { n++; it |= h.fn == fn; }
     return n == 1 && it && ((dmac ? s_dmac_mask : s_intc_mask) >> cause & 1) ? 1 : 0;
 }
-u64 kernel_vblank_count() { return s_vblank_count; } u64 kernel_next_vblank() { return s_next_vblank_ns; }
+u64 kernel_vblank_count() { return s_vblank_count; } u64 kernel_calm_count() { return s_calm_count; }      // (calm: sixty a second while days are simulated, too, for what is meant as a time)
+ u64 kernel_next_vblank() { return s_next_vblank_ns; }
 void hw_vblank_start(); void hw_vblank_end();
 
 static void schedule();
@@ -266,12 +286,13 @@ static void schedule();
 static volatile std::sig_atomic_t s_dump_request = 0;
 void kernel_dump();
 
+u64 g_own_wait_ns = 0;      // how long our own menu and the pause in the background have held the game so far, on this same thread (frontend.cpp, OwnWait); only for the line about a hang
 // Deliver due timer events. Returns true if something happened.
 static bool deliver_events(bool idle) {
     if (s_dump_request) { s_dump_request = 0; kernel_dump(); extern void iop_dump(); iop_dump(); }
-    {   // no new picture for 10 seconds: write down what every thread is waiting for (twice at most)
-        extern u64 g_gs_frame; static u64 frame = 0, since = 0; static int told = 0;
-        const u64 t = host_time_ns();
+    {   // no new picture for 10 seconds, not counting what we hold the game for: write down what every thread is waiting for (twice at most)
+        extern u64 g_gs_frame; static u64 frame = 0, since = 0, own = 0; static int told = 0;
+        const u64 t = host_time_ns(); if (since) since += g_own_wait_ns - own; own = g_own_wait_ns;      // (the game stood still because we held it: that is no hang)
         if (g_gs_frame != frame || !since) { frame = g_gs_frame; since = t; }
         else if (told < 2 && t - since > 10000000000ull) {
             told++; since = t; fprintf(stderr, "[stuck] no new frame for 10 s after frame %llu\n", (unsigned long long)frame);
@@ -300,8 +321,8 @@ static bool deliver_events(bool idle) {
         u64 period = kernel_vblank_ns();
         s_vblank_late_ns = now - s_next_vblank_ns;
         s_next_vblank_ns += period;
-        if (now > s_next_vblank_ns + 4 * period || g_fast_forward || g_skipping) s_next_vblank_ns = now + period;
-        s_vblank_count++;
+        if (now > s_next_vblank_ns + 4 * period || g_fast_forward || g_skipping || sim_fast()) s_next_vblank_ns = now + period;
+        s_vblank_count++; { static u64 at = 0; if (!sim_fast() || now - at >= VBLANK_NS) { s_calm_count++; at = now; } }
         {   // MVP_WAITLOG: what everybody waits for while a frame takes more than three vblanks (menus: reading from the disc)
             static const bool wl = std::getenv("MVP_WAITLOG"); extern u64 g_gs_frame, g_disc_reads; static u64 f = 0, v = 0; static int told = 0;
             if (wl) { if (g_gs_frame != f) { f = g_gs_frame; v = 0; } else if (++v >= 2 && f > 1000 && told < 60) { told++; fprintf(stderr, "[wait] frame %llu vblank %llu reads %llu\n", (unsigned long long)f, (unsigned long long)v, (unsigned long long)g_disc_reads); kernel_dump(); } }
@@ -715,6 +736,21 @@ void kernel_dump() {
         fprintf(stderr, "  sema %d count=%d waiters=%zu\n", i, s_sema[i].count, s_sema[i].waiters.size());
 }
 
+// What goes into the system's own windows runs on the stack the system gave the main thread. A game thread's stack ends where the game put it: macOS looks through the stack when something goes wrong
+// inside it, and came down at that end (Mac Test 5, a change of Display Mode). f must not throw and must not change threads
+void host_on_main_stack(const std::function<void()>& f) {
+#if defined(MVP_FIBER)
+    if (t_main && s_sched_sp && !s_host_on) { s_host_on = true; s_host_fn = &f; mvp_fiber_swap(&s_host_back, s_sched_sp); s_host_on = false; return; }
+#endif
+    f();
+}
+bool host_on_game_stack() {
+#if defined(MVP_FIBER)
+    return t_main && s_sched_sp && !s_host_on;
+#else
+    return false;
+#endif
+}
 // ---------------------------------------------------------------- boot
 void kernel_run_main(u32 entry) {
     s_int_ctx = new_ctx();
@@ -735,6 +771,7 @@ void kernel_run_main(u32 entry) {
     SwitchToFiber(t.fiber);
 #elif defined(MVP_FIBER)
     mvp_fiber_swap(&s_sched_sp, t.sp);
+    while (s_host_fn) { (*s_host_fn)(); s_host_fn = nullptr; mvp_fiber_swap(&s_sched_sp, s_host_back); }      // (host_on_main_stack)
 #else
     swapcontext(&s_sched_uc, &t.uc);
 #endif

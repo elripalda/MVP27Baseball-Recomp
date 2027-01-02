@@ -43,7 +43,8 @@ static void sb_nine_men(float x, float y, float a, float kx, float ky) {
     }; }); if (T.id) piece(T, x, y, kx, ky, a); else s_late = true;
 }
 static void sb_list(int what, int line, float x, float y, float a, float kx, float ky) {      // x, y: the middle (of a panel: its upper left corner)
-    SbSchool S; if (what == LIST_LOGO) { if (line < 40) s_line_y[line] = y, s_line_at[line] = s_sb_frame; if (sb_school_of(sb_cell(1, line), S)) sb_logo_at(1030 + line, S.id, x, y, 74, 37, a, kx, ky); return; }
+    SbSchool S; if (what == LIST_LOGO && line < 40) s_line_y[line] = y, s_line_at[line] = s_sb_frame; if (what == LIST_LOGO || what == LIST_MINE || what == LIST_MOVE) { line = sb_row(line); if (line < 0) return; }      // (from here on: the line of the whole list)
+    if (what == LIST_LOGO) { if (sb_school_of(sb_cell(1, line), S)) sb_logo_at(1030 + line, S.id, x, y, 74, 37, a, kx, ky); return; }
     if (what == LIST_MINE) { if (sb_school_of(sb_cell(1, line), S) && S.id == sb_dyn().id) sb_flat(0xd3101f, {x - 3, y - 15, 6, 30}, a); return; }
     if (what == LIST_MOVE) {                                       // up or down since last week
         const int now = sb_number(sb_cell(0, line)), was = sb_number(sb_cell(3, line)); if (!now || !was || now == was) return; const bool up = now < was; const std::string n = std::to_string(std::abs(now - was));
@@ -51,7 +52,7 @@ static void sb_list(int what, int line, float x, float y, float a, float kx, flo
     }
     if (what == LIST_NINE) { sb_nine_men(x, y, a, kx, ky); return; }
     if (what == LIST_LEAD) { sb_leader(x, y, a, kx, ky); return; }
-    if (what != LIST_PANEL) return; int k = sb_line_chosen(); for (int n = 0; n < 3 && k >= 0 && !sb_school_of(sb_cell(1, k), S); n++) k++;      // (on a heading, "Last Four In": the first school below it)
+    if (what != LIST_PANEL) return; int k = sb_row(sb_line_chosen()); for (int n = 0; n < 3 && k >= 0 && !sb_school_of(sb_cell(1, k), S); n++) k++;      // (on a heading, "Last Four In": the first school below it)
     if (std::getenv("MVP_CELLS")) { std::fprintf(stderr, "[panel] line %d, frame %llu, first line %.0f at %llu, bars", k, (unsigned long long)s_sb_frame, s_line_y[0], (unsigned long long)s_line_at[0]); for (int i = 0; i < 12; i++) if (s_sbar[i].there) std::fprintf(stderr, " %d: %.0f %.0f-%.0f", i, s_sbar[i].x, s_sbar[i].ty0, s_sbar[i].ty1); std::fprintf(stderr, "\n"); } if (k < 0 || !sb_school_of(sb_cell(1, k), S)) return; const float w = 460;
     { extern bool gs_team_colors(int, u32&, u32&); u32 c1 = 0x3a4440, c2 = 0; gs_team_colors(S.id, c1, c2); const u32 keep = s_hint_rgb; s_hint_rgb = c1; sb_school(false, {x, y + 42, w, 250}, a, kx, ky); s_hint_rgb = keep; } sb_logo_at(1110, S.id, x + w / 2, y + 42 + 125, 380, 200, a, kx, ky);
     const std::string rank = sb_cell(0, k), rec = sb_cell(2, k), wk = sb_cell(3, k), h3 = upper(sb_cell(3, -1)), h4 = upper(sb_cell(4, -1)), name = upper(S.name), conf = upper(S.conf);

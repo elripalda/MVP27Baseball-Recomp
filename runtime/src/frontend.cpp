@@ -8,6 +8,11 @@
 //            F1 / Esc = menu (pauses)   F2 = FPS counter   F9 = photo mode   F11 = fullscreen   F12 = screenshot
 //            Tab (hold) = fast forward
 // Gamepads are mapped automatically; Back+Start or the Guide button opens the menu. The mouse works in the menu.
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <chrono>
+#include <future>
+#include <sys/wait.h>
+#endif
 #include "pci_shapes.h"
 #include "ee_runtime.h"
 #include "gs.h"
@@ -223,14 +228,23 @@ static void build_pages() {
     s_pages.push_back({"Display", "Resolution and Window", {
         choice("Resolution", {"Auto (Your Screen)", "1280 x 720", "1920 x 1080", "2560 x 1440", "3840 x 2160 (4K)"}, [&] { return S.resolution; }, [&](int v) { S.resolution = v; S.internal_res = 0; },
                "How finely the game is drawn. Auto matches your window or screen exactly."),
+        
+#if defined(__APPLE__)
+        choice("Display Mode", {"Window", "Fullscreen"}, [&] { return (int)S.fullscreen; }, [&](int v) { S.fullscreen = v > 0; }, "Fullscreen switches instantly (F11)."),
+#else
         choice("Display Mode", {"Window", "Fullscreen", "Exclusive Fullscreen"},
                [&] { return S.fullscreen ? (S.fs_exclusive ? 2 : 1) : 0; }, [&](int v) { S.fullscreen = v > 0; if (v) S.fs_exclusive = v == 2; },
                "Fullscreen switches instantly (F11). Exclusive takes over the display, which can lower input lag."),
+#endif
         only(choice("Window Size", {"1280 x 720", "1600 x 900", "1920 x 1080", "2560 x 1440"}, [&] { return S.window_size; }, [&](int v) { S.window_size = v; resize_window_to_aspect(); },
                "The size of the window when the game is not in fullscreen."), [&] { return !S.fullscreen; }),
         choice("Monitor", display_names(), [&] { return std::min(S.display, std::max(0, SDL_GetNumVideoDisplays() - 1)); }, [&](int v) { S.display = v; },
                "The screen the game opens on."),
-        toggle("VSync", &S.vsync, "Waits for the monitor to avoid tearing. Off gives the lowest input lag."),
+#if defined(__APPLE__)      // (there is no exclusive full screen)
+        toggle("VSync", &S.vsync, "Waits for the monitor to avoid tearing."),
+#else
+        toggle("VSync", &S.vsync, "Waits for the monitor to avoid tearing, in Exclusive Fullscreen. In a window, in Fullscreen and on a Steam Deck the system shows whole pictures anyway."),
+#endif
     }, 0, true});
     s_pages.push_back({"Graphics", "Quality and Sharpness", {
         choice("Graphics Preset", {"Custom", "Low", "Medium", "High", "Ultra", "Handheld"},
@@ -476,12 +490,12 @@ static void update_fps() {
     if (!t0) { t0 = t; f0 = g_game_frames; v0 = kernel_vblank_count(); d0 = g_frames_drawn; k0 = g_frames_skipped; return; }
     if (t - t0 < 500000000ull) return;
     double dt = (t - t0) / 1e9;
-    s_fps = (g_game_frames - f0) / dt;
+    const double steps = (g_game_frames - f0) / dt;   // what the game has worked out; some of it may not have been drawn (Frame Skip), and only what was drawn is a picture on the screen
     extern u32 g_sim_dt_bits[2];
     float step; std::memcpy(&step, &g_sim_dt_bits[0], 4);
-    s_speed = s_fps * step * 100.0;                   // game time per real second (sim step x frames)
+    s_speed = steps * step * 100.0;                   // game time per real second (sim step x frames)
     u64 dd = g_frames_drawn - d0, dk = g_frames_skipped - k0;
-    s_drawn_pct = dd + dk ? 100.0 * dd / (dd + dk) : 100;
+    s_drawn_pct = dd + dk ? 100.0 * dd / (dd + dk) : 100; s_fps = steps * s_drawn_pct / 100;
     t0 = t; f0 = g_game_frames; v0 = kernel_vblank_count(); d0 = g_frames_drawn; k0 = g_frames_skipped;
 }
 static float logo_width(float h); static void draw_logo(float x, float y, float h, float a);
@@ -718,8 +732,82 @@ static void update_display_info() {
     }
 }
 static u64 s_window_t = 0;                          // when the window last changed its size or mode
-static void resize_window_to_aspect() {
-    if (!s_win || g_settings.fullscreen || (SDL_GetWindowFlags(s_win) & SDL_WINDOW_MAXIMIZED)) return;
+void host_on_main_stack(const std::function<void()>& f);
+#if defined(__APPLE__)
+#include <dlfcn.h>
+// AppKit throws when it doesn't like a change of a window: the reason goes into the log, and the game goes on with the window as it is
+static void* (*s_objc_before)(void*) = nullptr;
+static void* objc_say(void* e) {
+    static int said = 0; typedef void* (*Send)(void*, void*); typedef void* (*Sel)(const char*); static const Send send = (Send)dlsym(RTLD_DEFAULT, "objc_msgSend"); static const Sel sel = (Sel)dlsym(RTLD_DEFAULT, "sel_registerName");
+    if (e && send && sel && said++ < 20) { void* const n = send(e, sel("name")), * const r = send(e, sel("reason")); const char* const a = n ? (const char*)send(n, sel("UTF8String")) : nullptr, * const b = r ? (const char*)send(r, sel("UTF8String")) : nullptr; fprintf(stderr, "[window] macOS: %s: %s\n", a ? a : "?", b ? b : "?"); fflush(stderr); }
+    return s_objc_before ? s_objc_before(e) : e;
+}
+static void objc_listen() {
+    static bool done = false; if (done) return; done = true; typedef void* (*Fn)(void*); typedef Fn (*Set)(Fn); if (const Set set = (Set)dlsym(RTLD_DEFAULT, "objc_setExceptionPreprocessor")) s_objc_before = set(objc_say);
+}
+static bool mac_space() {      // is the window alone on a desktop of its own (the green button does that, too, and SDL counts it as an ordinary window)?
+    typedef void* (*Send)(void*, void*); typedef void* (*Sel)(const char*); typedef void* (*Cls)(const char*); static const Send send = (Send)dlsym(RTLD_DEFAULT, "objc_msgSend"); static const Sel sel = (Sel)dlsym(RTLD_DEFAULT, "sel_registerName"); static const Cls cls = (Cls)dlsym(RTLD_DEFAULT, "objc_getClass");
+    if (!send || !sel || !cls) return false; void* const app = send(cls("NSApplication"), sel("sharedApplication")); if (!app) return false; void* const w = send(app, sel("mainWindow")); if (!w) return false; return ((unsigned long)(uintptr_t)send(w, sel("styleMask")) & (1ul << 14)) != 0;
+}
+template <class F> static bool window_do(const char* what, F f) {
+    bool ok = true; host_on_main_stack([&] { objc_listen(); try { f(); } catch (...) { ok = false; } }); if (!ok) { fprintf(stderr, "[window] %s: not done\n", what); fflush(stderr); } return ok;
+}
+#else
+template <class F> static bool window_do(const char*, F f) { f(); return true; }
+static bool mac_space() { return false; }
+#endif
+static void window_throw() {      // MVP_WINDOWTEST: as if AppKit had refused
+#if defined(__APPLE__)
+    typedef void* (*Send)(void*, void*); typedef void* (*Str)(void*, void*, const char*); typedef void (*Raise)(void*, void*, void*, void*); typedef void* (*Sel)(const char*); typedef void* (*Cls)(const char*);
+    void* const send = dlsym(RTLD_DEFAULT, "objc_msgSend"); const Sel sel = (Sel)dlsym(RTLD_DEFAULT, "sel_registerName"); const Cls cls = (Cls)dlsym(RTLD_DEFAULT, "objc_getClass"); if (!send || !sel || !cls) return;
+    void* const s = ((Str)send)(cls("NSString"), sel("stringWithUTF8String:"), "only a test"); ((Raise)send)(cls("NSException"), sel("raise:format:"), s, s);
+#endif
+}
+#if defined(__APPLE__)
+// A file windowtest.txt in the game's folder (or MVP_WINDOWTEST): once, from a game thread, three refusals as macOS makes them. The log has to say "yes" three times
+bool host_on_game_stack();
+static void window_check() {
+    static bool done = false; if (done || !host_on_game_stack()) return; done = true; FILE* const t = fopen("windowtest.txt", "rb"); if (t) fclose(t); if (!t && !std::getenv("MVP_WINDOWTEST")) return;
+    fprintf(stderr, "[window] check starts\n"); fflush(stderr);
+    for (int i = 1; i <= 3; i++) { const bool thrown = !window_do("check", [] { window_throw(); }); fprintf(stderr, "[window] check %d of 3, caught on the main stack: %s\n", i, thrown ? "yes" : "NO"); fflush(stderr); }
+}
+#else
+static void window_check() {}
+#endif
+// Tests: MVP_KEYS=FILE. When FILE is there it is read, removed and worked through, in the game as in its menus. One command a line:
+// KEY name (SDL's names: F1, F11, Down, Return, Escape ...), SIZE w h (as if the player pulled at the window's edge), GREEN (the Mac's green button), WAIT seconds, REPEAT n (all lines before it, n times in all)
+static void test_keys() {
+    static const char* const file = std::getenv("MVP_KEYS"); if (!file || !s_win) return;
+    static std::vector<std::string> list; static size_t at = 0; static int round = 1; static u64 next = 0, looked = 0; const u64 now = host_time_ns();
+    auto state = [&](const char* what) {
+        int w = 0, h = 0, dw = 0, dh = 0, x = 0, y = 0; SDL_GetWindowSize(s_win, &w, &h); SDL_GL_GetDrawableSize(s_win, &dw, &dh); SDL_GetWindowPosition(s_win, &x, &y);
+        fprintf(stderr, "[keys] round %d, %s: window %d x %d at %d %d, drawn %d x %d, display %d, full screen %d (setting %d), own space %d\n", round, what, w, h, x, y, dw, dh, SDL_GetWindowDisplayIndex(s_win), (SDL_GetWindowFlags(s_win) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0, (int)g_settings.fullscreen, (int)mac_space()); fflush(stderr);
+    };
+    if (at >= list.size()) {
+        if (now - looked < 500000000ull) return; looked = now; FILE* const f = fopen(file, "rb"); if (!f) return; list.clear(); at = 0; round = 1; next = now; char l[200];
+        while (fgets(l, sizeof l, f)) { std::string t = l; while (!t.empty() && (unsigned char)t.back() <= ' ') t.pop_back(); if (!t.empty()) list.push_back(t); } fclose(f); std::remove(file); fprintf(stderr, "[keys] %zu commands\n", list.size()); return;
+    }
+    if (now < next) return; const std::string c = list[at++]; next = now + 250000000ull; double sec = 0; int w = 0, h = 0, n = 0;
+    if (c.compare(0, 4, "KEY ") == 0) {
+        const SDL_Scancode k = SDL_GetScancodeFromName(c.c_str() + 4); if (k == SDL_SCANCODE_UNKNOWN) { fprintf(stderr, "[keys] unknown key: %s\n", c.c_str()); return; }
+        SDL_Event e{}; e.type = SDL_KEYDOWN; e.key.windowID = SDL_GetWindowID(s_win); e.key.state = SDL_PRESSED; e.key.keysym.scancode = k; e.key.keysym.sym = SDL_GetKeyFromScancode(k); SDL_PushEvent(&e); e.type = SDL_KEYUP; e.key.state = SDL_RELEASED; SDL_PushEvent(&e); fprintf(stderr, "[keys] %s\n", c.c_str());
+    } else if (std::sscanf(c.c_str(), "WAIT %lf", &sec) == 1) { next = now + (u64)(std::clamp(sec, 0., 3600.) * 1e9); state("before the wait"); }
+    else if (std::sscanf(c.c_str(), "SIZE %d %d", &w, &h) == 2 && w > 0 && h > 0) { window_do("size", [&] { SDL_SetWindowSize(s_win, w, h); }); state(c.c_str()); }
+    else if (c == "GREEN") {
+#if defined(__APPLE__)
+        window_do("green button", [] {
+            typedef void* (*Send)(void*, void*); typedef void (*Send1)(void*, void*, void*); typedef void* (*Sel)(const char*); typedef void* (*Cls)(const char*); void* const send = dlsym(RTLD_DEFAULT, "objc_msgSend"); const Sel sel = (Sel)dlsym(RTLD_DEFAULT, "sel_registerName"); const Cls cls = (Cls)dlsym(RTLD_DEFAULT, "objc_getClass"); if (!send || !sel || !cls) return;
+            void* const app = ((Send)send)(cls("NSApplication"), sel("sharedApplication")); void* const win = app ? ((Send)send)(app, sel("mainWindow")) : nullptr; if (!win) { fprintf(stderr, "[keys] GREEN: the game isn't in front\n"); return; } ((Send1)send)(win, sel("toggleFullScreen:"), nullptr);
+        });
+#endif
+        state("GREEN");
+    } else if (std::sscanf(c.c_str(), "REPEAT %d", &n) == 1) { if (round < n) { round++; at = 0; } else { at = list.size(); state("done"); } }
+    else fprintf(stderr, "[keys] unknown: %s\n", c.c_str());
+}
+static int next_event(SDL_Event* e) { window_check(); test_keys(); int r = 0; window_do("events", [&] { r = SDL_PollEvent(e); }); return r; }
+static void resize_window_now(); static void resize_window_to_aspect() { window_do("window size", [] { resize_window_now(); }); }
+static void resize_window_now() {
+    if (!s_win || g_settings.fullscreen || (SDL_GetWindowFlags(s_win) & SDL_WINDOW_MAXIMIZED) || mac_space()) return;
     static const int WH[] = {720, 900, 1080, 1440}; const int wh = WH[g_settings.window_size], ww0 = wh * 16 / 9; int ww = ww0;
     SDL_Rect b{}; int di = SDL_GetWindowDisplayIndex(s_win);
     if (SDL_GetDisplayUsableBounds(di < 0 ? 0 : di, &b) == 0 && b.w > 0) {            // keep it on the screen
@@ -741,8 +829,16 @@ static void borderless(bool on) {
     s_borderless = on; SDL_SetWindowFullscreen(s_win, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 #endif
 }
-static void windowed_again() { if (s_borderless) borderless(false); else SDL_SetWindowFullscreen(s_win, 0); }
+static void apply_video_now();
 static void apply_video() {
+#if defined(__APPLE__)
+    g_settings.fs_exclusive = false;      // (a Mac has one kind of full screen: the other one changes the window's frame by force, which macOS refuses where the window has a desktop of its own)
+#endif
+    const bool done = window_do("video settings", [] { static const bool test = std::getenv("MVP_WINDOWTEST") != nullptr; if (test) window_throw(); apply_video_now(); });
+    if (!done) { s_cur_fullscreen = s_borderless = (SDL_GetWindowFlags(s_win) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0; g_settings.fullscreen = s_cur_fullscreen; s_cur_excl = false; settings_apply(); }      // what the window is now counts
+}
+static void windowed_again() { if (s_borderless) borderless(false); else SDL_SetWindowFullscreen(s_win, 0); }
+static void apply_video_now() {
     const int nd = std::max(1, SDL_GetNumVideoDisplays());
     const int disp = std::min(g_settings.display, nd - 1);
     if (disp != s_cur_display) {                                              // move to the chosen monitor
@@ -841,6 +937,12 @@ static bool s_hidden = false; static u64 s_hidden_t = 0;                        
 void frontend_init() {
     if (g_headless) return;
     SDL_SetMainReady();
+#if defined(__linux__) && !defined(__ANDROID__)
+    setenv("SDL_VIDEO_X11_WMCLASS", "mvp27", 0); setenv("SDL_VIDEO_WAYLAND_WMCLASS", "mvp27", 0);      // (the name by which the desktop finds the icon: MVP27.desktop)
+#endif
+#if defined(__APPLE__)
+    SDL_SetHint(SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH, "1");      // (otherwise, after a change of the window, the drawing thread waits for the main thread, which may be waiting for it. An environment variable SDL_MAC_OPENGL_ASYNC_DISPATCH wins over this)
+#endif
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0"); SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, rl_on() ? "0" : "1");      // another window in front: the game goes on, the controller too (not under RecompLauncher: its own overlay is used with the controller)
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");      // real pixels: otherwise Windows enlarges (and blurs) the picture on scaled screens
     { extern void feel_hints(); feel_hints(); } SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");      // (Windows: an Xbox controller's reports don't wait for the window's messages)
@@ -1196,13 +1298,15 @@ static void handle_common_key(int sc) {
     if (sc == SDL_SCANCODE_F12) take_screenshot();
 }
 // Pause in the background: stay inside this vsync (the game, its timers and sound stop) until the window is back
+struct OwnWait { static inline int deep = 0; const u64 t0 = host_time_ns(); OwnWait() { deep++; } ~OwnWait() { extern u64 g_own_wait_ns; if (!--deep) g_own_wait_ns += host_time_ns() - t0; } };      // (ee_kernel.cpp, deliver_events)
 static void pause_until_focus() {
+    OwnWait own;
     extern void snd_audio_pause(bool);
     snd_audio_pause(true); g_fast_forward = false; feel_rest();
     rlog("ui", "window in the background: paused");
     for (;;) {
         SDL_Event e;
-        if (!SDL_WaitEventTimeout(&e, 250)) continue;
+        int got = 0; window_do("events", [&] { got = SDL_WaitEventTimeout(&e, 250); }); if (!got) continue;
         if (e.type == SDL_QUIT) { settings_keep(true); host_end("window closed"); }
         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)) break;
         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_EXPOSED || e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)) present(false);
@@ -1271,7 +1375,7 @@ static bool exit_line(u16& b, u16& b2, int y1, int y2) {
 #include "frontend_opts.inc"
 static void poll_input() {
     SDL_Event e;
-    while (SDL_PollEvent(&e)) {
+    while (next_event(&e)) {
         switch (e.type) {
         case SDL_QUIT: photo_close(); settings_keep(true); host_end("window closed");
         case SDL_WINDOWEVENT:
@@ -1398,20 +1502,26 @@ static std::vector<std::string> pick_files(bool music, bool mod = false) {
     const char* cmd = music
         ? "osascript -e 'set fs to choose file with prompt \"Choose songs to import (MP3, M4A, FLAC, AIFF, WAV)\" with multiple selections allowed' "
           "-e 'set out to \"\"' -e 'repeat with f in fs' -e 'set out to out & POSIX path of f & linefeed' -e 'end repeat' -e 'return out' 2>/dev/null"
-        : mod ? "osascript -e 'POSIX path of (choose file with prompt \"Choose the mod\'s disc image (.iso or .chd)\")' 2>/dev/null"
+        : mod ? "osascript -e 'POSIX path of (choose file with prompt \"Choose the mod disc image (.iso or .chd)\")' 2>/dev/null"
         : "osascript -e 'POSIX path of (choose file with prompt \"Choose your MVP 07 NCAA Baseball disc image (.iso or .chd)\")' 2>/dev/null";
 #else
-    const char* cmd = music
-        ? "zenity --file-selection --multiple --separator='\n' --title='Choose songs to import' 2>/dev/null || kdialog --getopenfilename . --multiple --separate-output 2>/dev/null"
-        : mod ? "zenity --file-selection --title='Choose the disc image of the mod' 2>/dev/null || kdialog --getopenfilename . 2>/dev/null"
-        : "zenity --file-selection --title='Choose your MVP 07 NCAA Baseball disc image' 2>/dev/null || kdialog --getopenfilename . 2>/dev/null";
+    const std::string title = music ? "Choose Songs to Import" : mod ? "Choose the Disc Image of the Mod" : "Choose Your MVP 07 NCAA Baseball Disc Image";
+    const std::string z = "zenity --file-selection " + std::string(music ? "--multiple --separator='\n' " : "") + "--title='" + title + "'", k = "kdialog --title '" + title + "' --getopenfilename \"$HOME\" " + (music ? "--multiple --separate-output" : "");
+    const std::string whole = "unset LD_LIBRARY_PATH LD_PRELOAD; has() { command -v \"$1\" >/dev/null 2>&1; }; case \"$XDG_CURRENT_DESKTOP\" in *KDE*) has kdialog && exec " + k + " 2>/dev/null;; esac; has zenity && exec " + z + " 2>/dev/null; has kdialog && exec " + k + " 2>/dev/null; exit 127";
+    const char* cmd = whole.c_str();
 #endif
+    std::vector<std::string> files; std::string out;
+#if defined(__linux__) && !defined(__ANDROID__)
+    std::future<std::string> reading = std::async(std::launch::async, [cmd] { std::string o; char b[1024]; if (FILE* p = popen(cmd, "r")) { while (fgets(b, sizeof b, p)) o += b; if (const int rc = pclose(p); WIFEXITED(rc) && WEXITSTATUS(rc) == 127) fprintf(stderr, "no zenity and no kdialog: there is no file window\n"); } return o; });
+    while (reading.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) { SDL_PumpEvents(); SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL); present(true); SDL_Delay(10); }
+    out = reading.get();
+#else
     FILE* f = popen(cmd, "r");
-    std::vector<std::string> files;
     if (!f) return files;
-    std::string out; char buf[1024];
+    char buf[1024];
     while (fgets(buf, sizeof buf, f)) out += buf;
     pclose(f);
+#endif
     for (size_t p = 0; p < out.size();) {
         size_t e = out.find('\n', p); if (e == std::string::npos) e = out.size();
         std::string line = out.substr(p, e - p); p = e + 1;
@@ -1534,7 +1644,7 @@ static bool bind_event(const SDL_Event& e) {
 }
 // The menu pauses the game: we stay inside this vsync until it's closed.
 static void run_menu() {
-    Loan loan;
+    Loan loan; OwnWait own;
     s_menu = true; s_action = -1; s_anim = 0;
     if (!std::getenv("MVP_GUI_PAGE")) { s_bind = -1; s_dlg.open = false;
         s_view = V_HUB; s_hub_sel = 0; if (s_launcher && (!g_settings.setup_done || !s_launch_ok)) setup_open(0, !g_settings.setup_done); if (s_div_opens) { div_open(); if (s_div_turn) s_div_sel = (s_div_sel + s_div_turn + 3) % 3; } if (s_field_opens) open_page_kind(6);
@@ -1544,7 +1654,7 @@ static void run_menu() {
     u64 opened = host_time_ns(), close_t = 0, dir_t = 0; bool closing = false; int dir = -1, held_key = 0;
     while (s_menu) {
         SDL_Event e;
-        while (SDL_PollEvent(&e)) {
+        while (next_event(&e)) {
             int nav = -1;
             if (e.type == SDL_QUIT) { settings_keep(true); host_end("window closed"); }
             if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) { pads_scan(true); continue; }
@@ -1662,7 +1772,7 @@ static void run_menu() {
 // iso_path: in = --iso (may be empty), out = the disc to play.
 bool frontend_launcher(std::string& iso_path, const std::string& elf_path, bool force) {
     if (g_headless || !s_win) return true;
-    SDL_PumpEvents();
+    window_do("events", [] { SDL_PumpEvents(); });
     bool shift = (SDL_GetModState() & KMOD_SHIFT) != 0;
     s_launch_elf = elf_path;
     std::string cand = !iso_path.empty() ? iso_path : g_settings.iso;
@@ -1670,6 +1780,18 @@ bool frontend_launcher(std::string& iso_path, const std::string& elf_path, bool 
         const char* guesses[] = {"game/MVP 07 NCAA Baseball (USA).iso", "game/game.iso", "game/mvp07.iso", "game/MVP 07 NCAA Baseball (USA).chd", "game/game.chd", "game/mvp07.chd"};
         for (const char* g : guesses) if (file_exists(g)) { cand = g; break; }
     }
+#if defined(__linux__) && !defined(__ANDROID__)
+    if (cand.empty() || !file_exists(cand)) {
+        std::vector<std::string> found; for (const std::string& dir : {std::string("."), std::string("game"), program_folder()}) {
+            std::error_code ec; if (dir != "." && std::filesystem::equivalent(dir, ".", ec)) continue;
+            for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+                std::string x = it->path().extension().string(); for (char& c : x) c = (char)std::tolower((unsigned char)c); std::error_code e;
+                if ((x == ".iso" || x == ".chd" || x == ".cso" || x == ".zso") && it->is_regular_file(e)) found.push_back(std::filesystem::absolute(it->path(), e).lexically_normal().string());
+            }
+        }
+        if (found.size() == 1) cand = found[0];
+    }
+#endif
     launcher_check(cand, false);
     extern bool g_launch_on; if (!force && !shift && !g_settings.launcher && s_launch_ok) { if (!modiso_pack_waits()) { iso_path = s_launch_iso; return true; } g_launch_on = true; }
     if (g_launch_on && s_launch_ok) { g_settings.iso = s_launch_iso; g_settings.setup_done = true; }
@@ -1703,7 +1825,7 @@ void frontend_intro() {
     auto draw = [&](DstRect r) { int dw, dh; s_pres->drawable_size(dw, dh); s_ui.clear(); s_pres->frame(dw, dh, r, PostParams{}, s_ui); };
     movie_play(f, vol, [&](const unsigned* px, int w, int h) {
         SDL_Event e;
-        while (SDL_PollEvent(&e)) {
+        while (next_event(&e)) {
             if (e.type == SDL_QUIT) { settings_keep(true); host_end("window closed"); }
             if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) pads_scan(true);
             const bool key = e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode != SDL_SCANCODE_F11 && !(e.key.keysym.mod & (KMOD_ALT | KMOD_GUI));
@@ -1727,7 +1849,7 @@ void frontend_intro() {
 void frontend_wait(const std::atomic<bool>& ready) {
     extern bool gpu_preparing(); if (g_headless || !s_win) return; const u64 t0 = host_time_ns(); int n = 0; if (!s_boot_t) s_boot_t = t0;
     do {
-        SDL_Event e; while (SDL_PollEvent(&e)) {
+        SDL_Event e; while (next_event(&e)) {
             if (e.type == SDL_QUIT) { settings_keep(true); host_end("window closed"); }
             if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) pads_scan(true); else if (e.type == SDL_KEYDOWN && !e.key.repeat) handle_common_key(e.key.keysym.scancode);
         }
@@ -1770,7 +1892,7 @@ void frontend_vsync() {
     u64 now = host_time_ns();
     bool changed = gs_display_version() != s_shown_version;
     u64 min_gap = g_settings.vsync ? 12000000ull : 4000000ull;
-    if (g_fast_forward) min_gap = 16000000ull;
+    { extern bool sim_fast(); if (g_fast_forward || sim_fast()) min_gap = 16000000ull; }
     if (now - s_last_present < min_gap) return;
     // Redrawing an unchanged picture (boot spinner, overlays) must never take more than a quarter of the time: on a
     // slow GPU one redraw can outlast a vblank, the next one is then already due and the game would never get to run.
@@ -1787,7 +1909,7 @@ void frontend_vsync() {
     if (s_boot_t && !want_shot && dt_active() && g_game_frames < 400 && !std::getenv("MVP_BOOT_WAIT")) { extern bool dt_free(); if (dt_free()) dt_post([] { Live live; present(false); }); } else
     { Live live; present(false); } { extern u64 g_gs_frame; pad_log_step(g_gs_frame, 2); }
     if (!s_hidden_t) s_hidden_t = now;
-    if (g_quick && (s_back[IMG_HUB].w || now - s_hidden_t > 3000000000ull)) { static bool told = false; if (!told) { told = true; if (s_hidden) { SDL_ShowWindow(s_win); SDL_RaiseWindow(s_win); s_hidden = false; present(false); } std::remove(kHandover); } }
+    if (g_quick && (s_back[IMG_HUB].w || now - s_hidden_t > 3000000000ull)) { static bool told = false; if (!told) { told = true; if (s_hidden) { window_do("window shown", [] { SDL_ShowWindow(s_win); SDL_RaiseWindow(s_win); }); s_hidden = false; present(false); } std::remove(kHandover); } }
     { static u64 before = 0; const u64 took = host_time_ns() - now; s_present_cost = std::min(took, before); before = took; }      // (the lesser of the last two: after a single slow one, when the driver had something to prepare, the title stood still four times as long again)
     if (want_shot) {             // MVP_WIN_SHOT=FRAME[:path]; a path with %d: one every MVP_WIN_SHOT_EVERY frames (default 600)
         if (s_win_shot_path.find("%d") != std::string::npos) {

@@ -28,7 +28,9 @@ static std::string system_name() {
 #elif defined(__APPLE__)
     return "macOS";
 #else
-    utsname u; return uname(&u) ? "Linux" : std::string(u.sysname) + " " + u.release;
+    utsname u; std::string s = uname(&u) ? "Linux" : std::string(u.sysname) + " " + u.release;
+    if (FILE* f = std::fopen("/etc/os-release", "r")) { char l[300]; while (std::fgets(l, sizeof l, f)) if (!std::strncmp(l, "PRETTY_NAME=", 12)) { std::string n = l + 12; n.erase(std::remove_if(n.begin(), n.end(), [](char c) { return c == '"' || c == '\n'; }), n.end()); s = n + ", " + s; } std::fclose(f); }
+    if (const char* d = std::getenv("SteamDeck"); d && *d == '1') s += ", Steam Deck"; return s;
 #endif
 }
 static std::string escaped(const std::string& s) { std::string o; char b[4]; for (unsigned char c : s) if (std::isalnum(c) || std::strchr("-._~", c)) o += (char)c; else { snprintf(b, sizeof b, "%%%02X", c); o += b; } return o; }

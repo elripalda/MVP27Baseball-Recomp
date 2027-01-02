@@ -24,7 +24,7 @@ int host_memory_mb() { task_vm_info_data_t i{}; mach_msg_type_number_t n = TASK_
 int host_ram_mb() { return 0; }
 int host_memory_mb() { return 0; }
 #endif
-#if defined(__GLIBC__) && (__GLIBC__ > 2 || __GLIBC_MINOR__ >= 33)
+#if defined(__GLIBC__)
 #include <malloc.h>
 #include <chrono>
 #include <future>
@@ -34,7 +34,11 @@ void host_memory_tick(bool in_game, double now) {
     if (in_game != was) { was = in_game; left = 3; next = now + 4000; } if (!left || now < next) return; if (work.valid() && work.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     left--; next = now + 20000; work = std::async(std::launch::async, [in_game] { const auto t = std::chrono::steady_clock::now(); const int a = host_memory_mb(); malloc_trim(0); const int b = host_memory_mb(); std::fprintf(stderr, "[mem] %s: %d MB given back in %.0f ms, %d MB now\n", in_game ? "game loaded" : "menus", a - b, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(), b); });
 }
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || __GLIBC_MINOR__ >= 33)
 std::string host_heap() { const struct mallinfo2 m = mallinfo2(); char s[96]; std::snprintf(s, sizeof s, ", heap %zu MB in use + %zu MB in large pieces, %zu MB given back but kept", m.uordblks >> 20, m.hblkhd >> 20, m.fordblks >> 20); return s; }      // (tests on Linux)
+#else
+std::string host_heap() { return ""; }
+#endif
 #else
 void host_memory_tick(bool, double) {}
 #ifdef _WIN32

@@ -171,8 +171,20 @@ static const u32 NAMES = 0x8e6160; enum { GAME = 66, MOST = 96 };        // (its
 static std::vector<SoundSong> s_box; static int s_game = GAME; static char s_name[GAME][33]; static bool s_ours = false, s_silent = false; static std::map<std::string, bool> s_on; static u32 s_list_at = 0; static std::vector<int> s_order;
 static std::string key_of(int i) { return i < (int)s_box.size() ? s_box[(size_t)i].key : "game/" + std::string(s_name[i - (int)s_box.size()]); }
 static bool on_of(int i) { auto k = s_on.find(key_of(i)); return k != s_on.end() ? k->second : i < (int)s_box.size() || soundtrack_fight_songs(); }
-static void box_save() { if (FILE* f = song_file("jukebox.txt", "w")) { std::fputs("# the Jukebox: songs that were switched on (1) or off (0) in the game\n", f); for (auto& k : s_on) std::fprintf(f, "%d %s\n", k.second, k.first.c_str()); std::fclose(f); } }
-static void box_load() { s_on.clear(); FILE* f = song_file("jukebox.txt", "r"); if (!f) return; char l[700]; while (std::fgets(l, sizeof l, f)) { size_t n = std::strlen(l); while (n && (l[n - 1] == '\n' || l[n - 1] == '\r')) l[--n] = 0; if ((l[0] == '0' || l[0] == '1') && l[1] == ' ') s_on[l + 2] = l[0] == '1'; } std::fclose(f); }
+// in a folder of its own: the launcher's save places are folders on a phone, and both have the same ones. Up to 0.25 the file lay beside the program: it is copied and stays there for an older version. When that one
+// (or an old copy of the saves) has written it since, it counts, and what was here is kept as jukebox-before.txt. Should it not be possible to copy it, it is used where it is
+static const char* box_file() {
+    static const char* const file = [] {
+        std::error_code e, a, b; const fs::path old = "jukebox.txt", now = "jukebox/jukebox.txt"; fs::create_directories("jukebox", e); if (!fs::is_regular_file(old, e)) return "jukebox/jukebox.txt";
+        const auto to = fs::last_write_time(old, a), tn = fs::last_write_time(now, b); if (!b && (a || to <= tn)) return "jukebox/jukebox.txt";
+        if (!b) fs::copy_file(now, "jukebox/jukebox-before.txt", fs::copy_options::overwrite_existing, e);
+        e.clear(); fs::copy_file(old, now, fs::copy_options::overwrite_existing, e); if (e) return "jukebox.txt";
+        fs::last_write_time(now, fs::file_time_type::clock::now(), e); return "jukebox/jukebox.txt";      // (on Windows a copy is as old as what it was made from)
+    }();
+    return file;
+}
+static void box_save() { if (FILE* f = song_file(box_file(), "w")) { std::fputs("# the Jukebox: songs that were switched on (1) or off (0) in the game\n", f); for (auto& k : s_on) std::fprintf(f, "%d %s\n", k.second, k.first.c_str()); std::fclose(f); } }
+static void box_load() { s_on.clear(); FILE* f = song_file(box_file(), "r"); if (!f) return; char l[700]; while (std::fgets(l, sizeof l, f)) { size_t n = std::strlen(l); while (n && (l[n - 1] == '\n' || l[n - 1] == '\r')) l[--n] = 0; if ((l[0] == '0' || l[0] == '1') && l[1] == ' ') s_on[l + 2] = l[0] == '1'; } std::fclose(f); }
 void soundtrack_begin() {
     soundtrack_scan(); if (g_settings.soundtrack != "-") soundtrack_wait(60); std::vector<std::string> names; s_box.clear();
     { std::lock_guard<std::mutex> g(s_mx); choose(); for (const SoundSong& s : s_songs) if (s.ready) s_box.push_back(s); }
@@ -223,7 +235,7 @@ void hle_songs_info(EEContext* c) {
 static std::atomic<int> s_playing{-1};
 // ---- who really plays: player.cpp. The game's own stream runs along without a sound. Its songs begin anew with every other page, and which one is left to chance; ours goes on
 bool sb_takes_r3();
-static u32 s_obj = 0, s_vol_of = 0; static float s_vol = 0; static u64 s_skip_at = 0, s_pick_at = 0, s_quiet = 0; u64 kernel_vblank_count(); bool bc_game_on(); extern std::string g_page_name; std::string school_song(const char* file);
+static u32 s_obj = 0, s_vol_of = 0; static float s_vol = 0; static u64 s_skip_at = 0, s_pick_at = 0, s_quiet = 0; u64 kernel_calm_count(); bool bc_game_on(); extern std::string g_page_name; std::string school_song(const char* file);
 std::string latin(const std::string& s) {      // the letters the menus have: those of western Europe, others become the plain letter they come from
     std::string o; for (const char16_t c : plain(s, 200)) { if (c < 0x80) o += (char)c; else { o += (char)(0xc0 | c >> 6); o += (char)(0x80 | (c & 63)); } } return o;
 }
@@ -239,10 +251,10 @@ static void play_next(bool soft) {
 // title is as loud as the menus are: what the slider stood at last is kept in a file, for the game reads its options only after the title
 static float menu_level(int v) { return std::min(1.f, (float)v * .026f); }
 static int level_read() { int v = 29; if (FILE* f = song_file("music/level.txt", "r")) { if (std::fscanf(f, "%d", &v) != 1) v = 29; std::fclose(f); } return std::clamp(v, 0, 36); }
-static void level_keep(int v) { static int was = level_read(); static int next = -1; static u64 at = 0; const u64 now = kernel_vblank_count(); if (v >= 0) { if (v != next) next = v, at = now; return; } if (next < 0 || next == was || now - at < 90) return; was = next; if (FILE* f = song_file("music/level.txt", "w")) { std::fprintf(f, "%d\n", was); std::fclose(f); } }      // (a batch of numbers comes at once, the last one counts)
-static void plays(bool on, const char* why) { static int was = -1; if ((int)on != was && player_song()) { was = on; std::fprintf(stderr, "[soundtrack] the song %s (%s) at %llu\n", on ? "plays" : "stands still", why, (unsigned long long)kernel_vblank_count()); } { extern void title_log(const char*, ...); static int l = -1; if ((int)on != l) l = on, title_log("the music %s (%s)", on ? "starts" : "stands still", why); } player_run(on); }
+static void level_keep(int v) { static int was = level_read(); static int next = -1; static u64 at = 0; const u64 now = kernel_calm_count(); if (v >= 0) { if (v != next) next = v, at = now; return; } if (next < 0 || next == was || now - at < 90) return; was = next; if (FILE* f = song_file("music/level.txt", "w")) { std::fprintf(f, "%d\n", was); std::fclose(f); } }      // (a batch of numbers comes at once, the last one counts)
+static void plays(bool on, const char* why) { static int was = -1; if ((int)on != was && player_song()) { was = on; std::fprintf(stderr, "[soundtrack] the song %s (%s) at %llu\n", on ? "plays" : "stands still", why, (unsigned long long)kernel_calm_count()); } { extern void title_log(const char*, ...); static int l = -1; if ((int)on != l) l = on, title_log("the music %s (%s)", on ? "starts" : "stands still", why); } player_run(on); }
 void soundtrack_tick() {                                                   // every vsync, on the game's thread
-    extern u16 g_pad_down; static u16 was = 0; const u16 d = g_pad_down & (u16)~was; was = g_pad_down; const u64 now = kernel_vblank_count(); if (d & (PAD_CROSS | PAD_SQUARE)) s_pick_at = now;
+    extern u16 g_pad_down; static u16 was = 0; const u16 d = g_pad_down & (u16)~was; was = g_pad_down; const u64 now = kernel_calm_count(); if (d & (PAD_CROSS | PAD_SQUARE)) s_pick_at = now;
 #ifdef MVP_SDL
     if (!s_obj) {                                                          // "Press Start": the game has no music of its own there yet. The song that begins here goes on in the menus
         // (not with the title picture: the game still loads and leaves out its films then, and the song broke off again after a second)
@@ -255,6 +267,8 @@ void soundtrack_tick() {                                                   // ev
     if (on) s_quiet = now; if (on && player_ended()) play_next(false); else if (on && (d & PAD_R3) && !sb_takes_r3() && now - s_skip_at > 30) { s_skip_at = now; play_next(true); }      // (R3: the next song. On the page with the ballparks it is the weather)
     { static const bool lg = std::getenv("MVP_SONGLOG") != nullptr; if (lg && now % 120 == 0) std::fprintf(stderr, "[song] state %u, on %d, song %s, ended %d\n", ee_rd<u32>(s_obj + 24), (int)on, player_song() ? player_song()->title.c_str() : "-", (int)player_ended()); }
 }
+// While our settings stand over the menus there are no ticks: when the song ends there, the next one begins as it would have. Only where the music of the menus was on (in a game it is not, and stays quiet)
+void soundtrack_menu_poll() { if (player_running() && player_ended()) play_next(false); }
 void f_001465f8_orig(EEContext* c); void hle_music_volume(EEContext* c) {   // (what plays, percent, milliseconds)
     const u32 o = c->r[4].UW[0]; const u32 ra = c->r[31].UW[0]; const bool stops = ra == 0x1467b8 || ra == 0x146918; if (static const bool lg = std::getenv("MVP_SONGLOG") != nullptr; lg) std::fprintf(stderr, "[song] volume %d in %d ms for %x from %x\n", c->r[5].SW[0], c->r[6].SW[0], o, ra); if (!stops) { s_vol_of = o; s_vol = menu_level(std::clamp(c->r[5].SW[0], 0, 100)); }      // (between two songs it turns the sound off: that is not for us) static const bool lg = std::getenv("MVP_SONGLOG") != nullptr; if (lg) std::fprintf(stderr, "[song] volume of %x: %d in %d ms (state %u, from %x)\n", o, c->r[5].SW[0], c->r[6].SW[0], ee_rd<u32>(o + 24), c->r[31].UW[0]);
     if (!s_obj || o != s_obj || bc_game_on()) { f_001465f8_orig(c); return; } const int v = std::clamp(c->r[5].SW[0], 0, 100), ms = c->r[6].SW[0]; if (!stops) { player_level(menu_level(v), (float)std::max(150, ms)); level_keep(std::min(v, 36)); } c->r[5].SD[0] = 0; c->r[6].SD[0] = 0; f_001465f8_orig(c); if (ee_rd<u32>(o + 28) == 0 && ee_rd<u32>(o + 24) != 2) ee_wr<u32>(o + 32, (u32)v * 127 / 100);
@@ -265,7 +279,7 @@ static void open_game_file(EEContext* c, bool silent = false) {            // th
     std::memcpy(g_ram + at, n, 33); c->r[5].UD[0] = k; f_001466f0_orig(c);
 }
 void hle_songs_open(EEContext* c) {
-    static const bool lg = std::getenv("MVP_SONGLOG") != nullptr; const u32 o = c->r[4].UW[0], i = c->r[5].UW[0]; const u64 now = kernel_vblank_count(); if (lg) std::fprintf(stderr, "[song] the game opens %u for %x, page %s, game %d, R3 %d ago, pick %d ago\n", i, o, g_page_name.c_str(), (int)bc_game_on(), (int)std::min<u64>(now - s_skip_at, 9999), (int)std::min<u64>(now - s_pick_at, 9999));
+    static const bool lg = std::getenv("MVP_SONGLOG") != nullptr; const u32 o = c->r[4].UW[0], i = c->r[5].UW[0]; const u64 now = kernel_calm_count(); if (lg) std::fprintf(stderr, "[song] the game opens %u for %x, page %s, game %d, R3 %d ago, pick %d ago\n", i, o, g_page_name.c_str(), (int)bc_game_on(), (int)std::min<u64>(now - s_skip_at, 9999), (int)std::min<u64>(now - s_pick_at, 9999));
     if (bc_game_on() || !names_ready() || (s_ours ? i >= (u32)box_count() : i >= (u32)GAME)) { s_playing = (int)i; open_game_file(c); return; }
     if (s_obj != o) { s_obj = o; if (s_vol_of == o) player_level(s_vol, 200); } const bool jukebox = g_page_name.find("trax") != std::string::npos || g_page_name.find("jukebox") != std::string::npos;
     if (jukebox && s_pick_at && now - s_pick_at < 45) { s_playing = (int)i; player_play(song_of((int)i), true); }      // this one is asked for

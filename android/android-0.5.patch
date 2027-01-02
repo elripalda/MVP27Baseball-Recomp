@@ -1,0 +1,1204 @@
+--- a/runtime/include/settings.h
++++ b/runtime/include/settings.h
+@@ -92,6 +92,7 @@
+     int  skip_pitch = 1;          // the time between two pitches can be skipped with the cross button
+     bool swing_feedback = true;   // on the card with the strike zone after a swing: how it was timed, what came of it
+     int  hit_style = 0;           // how one bats: 0 the game's own way, 1 with a reticle (Zone, Beta: pci.cpp). What follows belongs to it:
++    int  stick_sens = 35;         // Android: how fast the sticks answer, 50: as they come from the controller
+     int  pci_mode = 0, pci_sens = 50, pci_sens_x = 50, pci_sens_y = 50, pci_dead = 8, pci_curve = 1, pci_smooth = 10;      // 0 it follows the stick and comes back, 1 it stays; how it answers to the stick
+     int  pci_anchor = 0, pci_anchor_reset = 1;      // where it starts from (middle, up, down, in, away, up in, up away, down in, down away); a place set with L3 holds for 0 a pitch, 1 a batter, 2 a half inning, 3 the game
+     int  pci_shape_c = 1, pci_shape_i = 5, pci_shape_o = 2, pci_center_size = 100;      // the shape of each part (pci_shapes.cpp), 0 off
+--- /dev/null
++++ b/runtime/src/android.cpp
+@@ -0,0 +1,66 @@
++// Android: the way into the program, the file chooser, and starting again. The Java side is MvpActivity (android/java)
++#if defined(__ANDROID__) && defined(MVP_SDL)
++#include <SDL.h>
++#include <SDL_system.h>
++#include <jni.h>
++#include <atomic>
++#include <cstdlib>
++#include <mutex>
++#include <string>
++#include <vector>
++#include <dlfcn.h>
++#include <unistd.h>
++#include <cstdint>
++#include <cstdio>
++#include <algorithm>
++static std::mutex s_hint_mx; static std::vector<int32_t> s_hint_tids;
++void android_hint_thread() { std::lock_guard<std::mutex> l(s_hint_mx); const int32_t t = (int32_t)gettid(); if (std::find(s_hint_tids.begin(), s_hint_tids.end(), t) == s_hint_tids.end()) s_hint_tids.push_back(t); }      // one of those a picture waits for
++void android_hint_frame(int64_t work_ns) {                              // once a picture
++    static int state = 0; static size_t had = 0; static void* m = nullptr; static void* s = nullptr; static void* (*manager)() = nullptr; static void* (*create)(void*, const int32_t*, size_t, int64_t) = nullptr; static int (*report)(void*, int64_t) = nullptr; static void (*close)(void*) = nullptr;
++    if (state < 0) return; const int64_t target = 11000000;
++    if (!state) { void* l = dlopen("libandroid.so", RTLD_NOW); if (l) { manager = (void* (*)())dlsym(l, "APerformanceHint_getManager"); create = (void* (*)(void*, const int32_t*, size_t, int64_t))dlsym(l, "APerformanceHint_createSession"); report = (int (*)(void*, int64_t))dlsym(l, "APerformanceHint_reportActualWorkDuration"); close = (void (*)(void*))dlsym(l, "APerformanceHint_closeSession"); }
++        m = manager && create && report && close ? manager() : nullptr; state = m ? 1 : -1; if (!m) { std::fprintf(stderr, "[power] this phone takes no hints\n"); return; } }
++    { std::lock_guard<std::mutex> l(s_hint_mx); if (s_hint_tids.size() != had) { if (s) close(s); had = s_hint_tids.size(); s = create(m, s_hint_tids.data(), had, target); std::fprintf(stderr, "[power] hints for %zu threads: %s\n", had, s ? "yes" : "refused"); } }
++    if (s && work_ns > 0) report(s, std::min<int64_t>(work_ns, 100000000));
++}
++int mvp_main(int argc, char** argv);                                     // ee_runtime.cpp
++
++static std::mutex s_mx; static std::vector<std::string> s_picked; static std::atomic<int> s_state{0}, s_percent{-1};      // s_state: 1 the chooser is open, 2 done
++extern "C" JNIEXPORT void JNICALL Java_com_mvp27_baseball_MvpActivity_nativePicked(JNIEnv* e, jclass, jobjectArray a) {
++    { std::lock_guard<std::mutex> lk(s_mx); s_picked.clear(); const jsize n = a ? e->GetArrayLength(a) : 0;
++      for (jsize i = 0; i < n; i++) { jstring s = (jstring)e->GetObjectArrayElement(a, i); if (!s) continue; const char* c = e->GetStringUTFChars(s, nullptr); if (c) { s_picked.push_back(c); e->ReleaseStringUTFChars(s, c); } e->DeleteLocalRef(s); } }
++    s_state = 2;
++}
++extern "C" JNIEXPORT void JNICALL Java_com_mvp27_baseball_MvpActivity_nativeProgress(JNIEnv*, jclass, jint percent) { s_percent = percent; }
++
++static bool call(const char* name, const char* sig, jvalue* v) {
++    JNIEnv* e = (JNIEnv*)SDL_AndroidGetJNIEnv(); jobject a = (jobject)SDL_AndroidGetActivity(); if (!e || !a) return false;
++    jclass c = e->GetObjectClass(a); jmethodID m = e->GetMethodID(c, name, sig); if (m) e->CallVoidMethodA(a, m, v);
++    const bool bad = e->ExceptionCheck(); if (bad) { e->ExceptionDescribe(); e->ExceptionClear(); } e->DeleteLocalRef(c); e->DeleteLocalRef(a); return m && !bad;
++}
++// The system's own file chooser. The file is copied into the game's folder (a disc takes a few minutes): idle(percent) is called all the while, -1: still choosing
++std::vector<std::string> android_pick_files(bool music, bool mod, void (*idle)(int)) {
++    s_percent = -1; s_state = 1; jvalue v[2]; v[0].z = music; v[1].z = mod; if (!call("pickFiles", "(ZZ)V", v)) { s_state = 0; return {}; }
++    while (s_state == 1) idle(s_percent); s_state = 0; std::lock_guard<std::mutex> lk(s_mx); return s_picked;
++}
++// Android starts no second program: the activity is opened again by a small one of its own process, once this process is gone
++bool android_again(const std::vector<std::string>& args, const std::vector<std::pair<std::string, std::string>>& env) {
++    JNIEnv* e = (JNIEnv*)SDL_AndroidGetJNIEnv(); if (!e) return false; const jsize n = (jsize)(args.size() + env.size());
++    jclass sc = e->FindClass("java/lang/String"); jobjectArray a = e->NewObjectArray(n, sc, nullptr); jsize i = 0;
++    auto put = [&](const std::string& s) { jstring j = e->NewStringUTF(s.c_str()); e->SetObjectArrayElement(a, i++, j); e->DeleteLocalRef(j); };
++    for (auto& s : args) put(s); for (auto& p : env) put("env:" + p.first + "=" + p.second);
++    jvalue v[1]; v[0].l = a; const bool ok = call("startAgain", "([Ljava/lang/String;)V", v); e->DeleteLocalRef(a); e->DeleteLocalRef(sc); return ok;
++}
++// The back gesture is Esc everywhere
++static int SDLCALL back_is_esc(void*, SDL_Event* e) { if ((e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) && e->key.keysym.scancode == SDL_SCANCODE_AC_BACK) { e->key.keysym.scancode = SDL_SCANCODE_ESCAPE; e->key.keysym.sym = SDLK_ESCAPE; } return 1; }
++
++extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
++    if (const char* p = SDL_AndroidGetInternalStoragePath()) { setenv("HOME", p, 1); setenv("TMPDIR", p, 1); setenv("MVP_PROGRAM", (std::string(p) + "/program").c_str(), 1); }
++    const char* d = (SDL_AndroidGetExternalStorageState() & SDL_ANDROID_EXTERNAL_STORAGE_WRITE) ? SDL_AndroidGetExternalStoragePath() : nullptr; if (!d) d = SDL_AndroidGetInternalStoragePath();
++    if (d) setenv("MVP_HOME", d, 1);
++    std::vector<char*> v; for (int i = 0; i < argc; i++) { char* eq = nullptr; if (!SDL_strncmp(argv[i], "env:", 4) && (eq = SDL_strchr(argv[i], '='))) setenv(std::string(argv[i] + 4, eq).c_str(), eq + 1, 1); else v.push_back(argv[i]); }
++    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");      // (the motion sensor stays off)
++    android_hint_thread(); SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight"); SDL_SetEventFilter(back_is_esc, nullptr);
++    const int n = (int)v.size(); v.push_back(nullptr); return mvp_main(n, v.data());
++}
++#endif
+--- a/runtime/src/broadcast.cpp
++++ b/runtime/src/broadcast.cpp
+@@ -948,6 +948,8 @@
+     if (g.paused) return false; if (s_tick > 0 || (g_settings.ticker == 2 && g.phase >= 2) || (g_settings.ticker == 1 && in_break(g))) return true;                                         // the pause menu has the screen
+     return s_up.on || (S[2].from && now - S[2].seen <= 3) || (g.hr_at && now - g.hr_at < (uint32_t)(2 * (HR_END + 250))) || (g.half_at && now - g.half_at < 6000) || g.ahead.at;
+ }
++// the cards that come out of the left edge: on a wider screen they come out of that one (gs.cpp, bc_quads). Modern: the boards of wood; Classic: the batting order with its bar
++bool bc_at_left(int element) { return classic() ? element >= 5 && element <= 7 : element >= 5 && element <= 8; }
+ const std::vector<BcQuad>& bc_frame(int element, float a, float kx, float ky) {
+     if (element == 9) return s_lq;
+     if (element == 18) { s_q.clear(); s_late = false; if (g_bc.on && !s_face.empty()) ticker_now(kx, ky); return s_q; }
+--- a/runtime/src/control_style.cpp
++++ b/runtime/src/control_style.cpp
+@@ -23,6 +23,7 @@
+     const int bat = rd(rd(rd(G + 1732) + 20) + 28) ? 1 : 0; const u32 ball = rd(rd(G + 1804) + 20); const bool live = g_ball_live; s_p[port].holds = side != bat && live && rd(ball + 804) != 0;
+     return side == bat ? live ? R_RUN : R_BAT : live || ph > 5 ? R_FIELD : R_PITCH;
+ }
++int control_role(int port) { const int r = role_of(port & 1); return r == R_FIELD && s_p[port & 1].holds ? 5 : r; }      // 0 nothing, 1 bats, 2 runs, 3 pitches, 4 fields, 5 fields and has the ball
+ u16 control_style(int port, u16 raw) {
+     port &= 1; auto& P = s_p[port]; if (!g_settings.control_style) { P.raw = raw; return raw; }
+     const u16 down = raw & ~P.raw; P.raw = raw; int now = -1; if (raw) { now = role_of(port); for (int k = 0; k < 16; k++) if (down >> k & 1) P.role[k] = (u8)now; }
+--- a/runtime/src/ee_runtime.cpp
++++ b/runtime/src/ee_runtime.cpp
+@@ -27,7 +27,7 @@
+ #include <sys/resource.h>
+ #endif
+ 
+-RuntimeConfig g_cfg;
++RuntimeConfig g_cfg; void gfx_preset_set(int);
+ extern int g_year_shift;                     // hle.cpp: the calendar's first year - 2005
+ bool g_opt_nodh = false;                     // no DH in either league (era packs before 1973)
+ bool g_opt_dh = false;                       // CPU play "2026 rules": the DH in every park (tools/recomp/patches.txt)
+@@ -360,7 +360,16 @@
+ #include <sys/syscall.h>
+ #include <unistd.h>
+ #include <ucontext.h>
++#include <dlfcn.h>
++#ifndef __ANDROID__
+ #include <execinfo.h>
++#else
++#include <unwind.h>
++struct Walk { void** a; int n, most; };      // (execinfo.h is there from Android 13 on)
++static _Unwind_Reason_Code walk_one(_Unwind_Context* c, void* p) { Walk* w = (Walk*)p; if (w->n >= w->most) return _URC_END_OF_STACK; w->a[w->n++] = (void*)_Unwind_GetIP(c); return _URC_NO_REASON; }
++static int backtrace(void** a, int most) { Walk w{a, 0, most}; _Unwind_Backtrace(walk_one, &w); return w.n; }
++static void backtrace_symbols_fd(void* const* a, int n, int) { for (int i = 0; i < n; i++) { Dl_info d{}; const bool ok = dladdr(a[i], &d) && d.dli_fname; fprintf(stderr, "[crash]   %s+%lx %s\n", ok ? d.dli_fname : "?", (unsigned long)((uintptr_t)a[i] - (ok ? (uintptr_t)d.dli_fbase : 0)), ok && d.dli_sname ? d.dli_sname : ""); } fflush(stderr); }
++#endif
+ #include <dlfcn.h>
+ static uintptr_t s_prof_pc[1 << 20]; static volatile u32 s_prof_n = 0;
+ extern u64 g_game_frames;
+@@ -539,7 +548,11 @@
+ }
+ 
+ bool g_launch_on = false;                               // the launcher's window only shows how the mod is put together, then the game starts by itself
++#ifdef __ANDROID__
++int mvp_main(int argc, char** argv) {                     // (called by android.cpp)
++#else
+ int main(int argc, char** argv) {
++#endif
+     if (argc == 2 && !std::strcmp(argv[1], "--gpu-programs")) { extern int gpu_programs(); crash_handler_install(); std::_Exit(gpu_programs()); }      // (gs_gpu.cpp, gpu_prepare)
+     rl_begin(argc, argv);
+     { extern void data_dir_init(const char*); data_dir_init(argc ? argv[0] : nullptr); }   // the game folder becomes the current directory
+@@ -587,6 +600,11 @@
+     }
+     for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--config" && i + 1 < argc) settings_set_path(argv[i + 1]);
+     if (settings_load(settings_path())) fprintf(stderr, "settings: %s\n", settings_path().c_str());
++#ifdef __ANDROID__
++    else { g_settings.gfx_picked = true; gfx_preset_set(2); }
++    if (g_settings.aa > 2) gfx_preset_set(3);      // (from a test before there were presets for phones)      // the first start on a phone: the picture as large as the screen, without drawing it finer first
++    g_settings.fullscreen = true; g_settings.fs_exclusive = false; g_settings.fps_limit = 60; g_settings.sim_timing = 0; g_settings.renderer = 1; g_settings.gpu_api = 3;      // a phone has no choice here
++#endif
+     if (argc >= 2 && std::string(argv[1]) == "--features") {          // list / install / remove features without the launcher
+         extern int features_cli(int, char**); int rc = features_cli(argc - 2, argv + 2); fflush(stderr); std::_Exit(rc);
+     }
+@@ -631,6 +649,9 @@
+     if (rl_big_picture()) { extern bool g_full_for_now; g_full_for_now = !g_settings.fullscreen; g_settings.fullscreen = true; }
+     if (std::getenv("MVP_WIDESCREEN")) g_settings.aspect = 1;
+     if (const char* a = std::getenv("MVP_ASPECT")) g_settings.aspect = std::max(0, std::min(5, std::atoi(a)));
++#ifdef __ANDROID__
++    g_settings.aspect = 5; g_settings.hud_169 = true;      // the shape of the screen, no black bars
++#endif
+     if (const char* h = std::getenv("MVP_HUD169")) g_settings.hud_169 = std::atoi(h) != 0;
+     settings_apply();
+     fprintf(stderr, "MVP 07 NCAA Baseball recomp — %zu recompiled functions\n", g_ee_funcs_count);
+--- a/runtime/src/frontend.cpp
++++ b/runtime/src/frontend.cpp
+@@ -191,7 +191,11 @@
+ }
+ // quality presets (0 = custom: none matches)
+ #include "gfx_preset.h"
++#ifdef __ANDROID__
++static const char* const kPresetNames[6] = {"Custom", "Performance", "Balanced", "High", "High", "Performance"};
++#else
+ static const char* const kPresetNames[6] = {"Custom", "Low", "Medium", "High", "Ultra", "Handheld"};
++#endif
+ static void resize_window_to_aspect();
+ #include "installer.h"
+ static void apply_video();
+@@ -402,7 +406,13 @@
+         slider("Strike Zone", &S.zone, 0, 100, 5, "%", "How solid the white strike zone and the ring for your guess are while you bat. 0% hides them."),
+         choice("Skip Between Pitches", {"Off", "On"}, [&] { return S.skip_pitch; }, [&](int v) { S.skip_pitch = v; }, "After a pitch, Cross goes straight to the next one, whether you pitch or bat."),
+         button("Take Screenshot", ACT_SHOT, "Saves the game's picture in the screenshots folder. F12 does it at any time. F9 during a game opens Photo Mode, with a camera of your own."),
+-        button("Report a Bug", ACT_REPORT, "Opens the bug page of the game in your browser, with your version, system and graphics card filled in, and a folder with the log. Drag the log into the page. Your name and folders are left out."),
++        button("Report a Bug", ACT_REPORT,
++#ifdef __ANDROID__
++            "Opens the bug page of the game in your browser, with your version and phone filled in. The log is in your Downloads as MVP27-log.txt, once the game has been closed and opened again."
++#else
++            "Opens the bug page of the game in your browser, with your version, system and graphics card filled in, and a folder with the log. Drag the log into the page. Your name and folders are left out."
++#endif
++            ),
+         button("Open Game Folder", ACT_OPEN_HOME, "Where your settings, saves, mods and screenshots are."),
+         button("Reset All Settings", ACT_RESET, "Every setting back to its default. Your disc and your saves stay."),
+         info("Settings File", [] { return settings_path(); }),
+@@ -415,6 +425,19 @@
+         std::vector<Item>& v = s_pages.back().items; size_t at = v.size(); for (size_t i = 0; i < v.size(); i++) if (v[i].label == "Take Screenshot") at = i;
+         v.insert(v.begin() + at, {button("Save Game Options", ACT_NATIVE + OPT_SAVE, "Saves Gameplay Options, Gameplay Tuning and Game Volumes on your memory card. Everything else on these pages is saved by itself."), button("Load Game Options", ACT_NATIVE + OPT_LOAD, "Brings back gameplay options you have saved."), button("Delete Game Options", ACT_NATIVE + OPT_DELETE, "Deletes gameplay options you have saved."), button("Online Options", ACT_NATIVE + OPT_ONLINE, "The game's own page of 2007.")});
+     }
++#ifdef __ANDROID__
++    {   // what a phone has no use for
++        static const char* const NO[] = {"Display Mode", "Window Size", "Monitor", "VSync", "Renderer", "Graphics API", "Use Recommended Settings", "Automatic Quality", "Shadow Quality", "Ambient Shading", "Field Detail", "Rounder Players", "Enhanced Lighting", "Frame Rate Limit", "Game Timing", "Frame Skip", "Graphics Thread", "Pause in the Background", "Driver", "Open Soundtrack Folder", "Open Game Folder", "Settings File"};
++        for (Page& p : s_pages) p.items.erase(std::remove_if(p.items.begin(), p.items.end(), [](const Item& i) { for (const char* n : NO) if (i.label == n) return true; return false; }), p.items.end());
++        for (Page& p : s_pages) for (Item& i : p.items) {
++            if (i.label == "Graphics Preset") { i.options = {"Custom", "Performance", "Balanced", "High"}; i.help = "Performance runs best on any phone. Balanced looks sharper, High draws the game in full 1080p for strong phones."; }
++            else if (i.label == "Resolution") { i.options = {"Auto (Your Screen)", "720p", "1080p", "1440p"}; i.help = "How finely the game is drawn. Lower is faster."; }
++            else if (i.label == "Anti-Aliasing") { i.options = {"Off", "FXAA", "FXAA High Quality"}; i.get = [&] { return std::min(2, S.aa); }; i.set = [&](int v) { S.aa = v; }; i.help = "Smooths jagged edges."; }
++        }
++        for (Page& p : s_pages) for (size_t i = p.items.size(); i-- > 0;) if (p.items[i].keys == "-" && (i + 1 == p.items.size() || p.items[i + 1].keys == "-")) p.items.erase(p.items.begin() + i);      // (a heading with nothing left under it)
++        for (Page& p : s_pages) if (p.name == "Controls") p.items.insert(p.items.begin() + 1, slider("Stick Sensitivity", &S.stick_sens, 0, 100, 5, "", "How quickly the sticks answer. Lower is calmer near the middle; all the way to the edge is always full speed."));
++    }
++#endif
+     if (s_launcher) { std::vector<Item>& v = s_pages.back().items; for (size_t i = 0; i < v.size(); i++) if (v[i].label == "Take Screenshot") { v.erase(v.begin() + i); break; } }      // (no game picture yet)
+ }
+ 
+@@ -884,6 +907,9 @@
+     dt_call([menu, late, live] { g_pace_live = live; s_pres->late_swap = late; present_here(menu); s_pres->late_swap = false; if (!late) g_pace_live = false; }); if (late) dt_post([] { s_pres->swap(); g_pace_live = false; });
+ }
+ struct Live { Live() { s_live = true; } ~Live() { s_live = false; } };          // (a picture of the running game)
++#if defined(__ANDROID__) || defined(MVP_TOUCH_TEST)
++#include "frontend_touch.inc"
++#endif
+ static void present_here(bool menu) {
+     { extern bool g_test_null; static int k = 0; if (g_test_null && !menu && ++k % 60) return; }      // (tests at full speed: nothing is drawn)
+     extern bool gs_get_display_gpu(uintptr_t& fbo, int& x0, int& y0, int& w, int& h);
+@@ -909,6 +935,9 @@
+     }
+     s_ui.clear(); ui_new_frame(dw, dh);
+     if (menu) draw_menu(dw, dh); else draw_overlays(dw, dh);
++#if defined(__ANDROID__) || defined(MVP_TOUCH_TEST)
++    if (!menu) touch_draw(dw, dh);
++#endif
+     std::vector<UiPage>& pages = ui_pages();                                                     // new letters and shapes
+     for (size_t i = 0; i < pages.size(); i++) if (pages[i].dirty) { pages[i].dirty = false; s_pres->set_ui_image(UI_PAGE0 + (int)i, pages[i].px.data(), pages[i].w, pages[i].h); }
+     DstRect r = game_rect(dw, dh);
+@@ -978,6 +1007,9 @@
+ #if defined(MVP_METAL)
+     if (api == 0) api = 2;
+ #else
++#ifdef __ANDROID__
++    api = 3;                                              // (the OpenGL renderer needs the desktop's OpenGL)
++#endif
+     extern bool gpu_avoid_gl(); if (api == 0 || api == 2) api = gpu_avoid_gl() ? 3 : 1;
+ #endif
+     int hx, hy; const char* at = std::getenv("MVP_WINPOS"); const bool placed = at && std::sscanf(at, "%d,%d,%d,%d", &hx, &hy, &ww, &wh) == 4; s_hidden = at && !g_settings.fullscreen;       // started by the one before (frontend_div.inc)
+@@ -1019,6 +1051,9 @@
+         g_headless = true; return; }
+     rlog("video", "presenter: %s", s_pres->name());
+     build_pages();
++#if defined(__ANDROID__) || defined(MVP_TOUCH_TEST)
++    touch_attach();
++#endif
+     for (int i = 0; i < SDL_NumJoysticks(); i++)
+         if (SDL_IsGameController(i)) { s_pad = SDL_GameControllerOpen(i); break; }
+     s_pad_used = s_pad || rl_pad();                   // (the right buttons from the first picture on)
+@@ -1317,7 +1352,7 @@
+ static void run_menu();
+ static bool s_tap_key[SDL_NUM_SCANCODES], s_tap_pad[2][SDL_CONTROLLER_BUTTON_MAX];      // pressed since the last look, maybe released again already: a quick tap must not get lost
+ static int pad_kind(SDL_GameController* c) {
+-    if (!c) return PIC_PS; switch (SDL_GameControllerGetType(c)) { case SDL_CONTROLLER_TYPE_PS3: case SDL_CONTROLLER_TYPE_PS4: case SDL_CONTROLLER_TYPE_PS5: case SDL_CONTROLLER_TYPE_VIRTUAL: return PIC_PS; default: return PIC_XBOX; }
++    if (!c) return PIC_PS; switch (SDL_GameControllerGetType(c)) { case SDL_CONTROLLER_TYPE_PS3: case SDL_CONTROLLER_TYPE_PS4: case SDL_CONTROLLER_TYPE_PS5: return PIC_PS; case SDL_CONTROLLER_TYPE_VIRTUAL: return PIC_XBOX; default: return PIC_XBOX; }
+ }
+ static int s_last_port = 0;                        // whose controller was used last
+ static void pics_tick() { extern bool gs_menu_open(), bc_game_on(); pad_pics_tick(s_pad_used, !s_pad && rl_pad() ? rl_pad() == 1 ? PIC_PS : PIC_XBOX : pad_kind(s_last_port && s_pad2 ? s_pad2 : s_pad), !s_launcher && (gs_menu_open() || !bc_game_on())); }
+@@ -1325,6 +1360,9 @@
+ // Controllers come and go: looked at once a second and whenever one is plugged in or out. The first one is player 1, the second one player 2.
+ static void pads_scan(bool now) {
+     static u64 at = 0; const u64 t = host_time_ns(); if (!now && t - at < 1000000000ull) return; at = t;
++#if defined(__ANDROID__) || defined(MVP_TOUCH_TEST)
++    touch_attach();
++#endif
+     for (SDL_GameController** p : {&s_pad, &s_pad2}) if (*p && !SDL_GameControllerGetAttached(*p)) { SDL_GameController* const gone = *p; *p = nullptr; s_pad_used = false; pad_devices(s_pad, s_pad2, false); SDL_GameControllerClose(gone); }
+     for (int i = 0; i < SDL_NumJoysticks() && !(s_pad && s_pad2); i++) {
+         const SDL_JoystickID j = SDL_JoystickGetDeviceInstanceID(i); if (!SDL_IsGameController(i) || j == pad_id(s_pad) || j == pad_id(s_pad2)) continue;
+@@ -1342,7 +1380,7 @@
+     static const SDL_GameControllerAxis ax[4] = {SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY};
+     for (int k = 0; k < 4; k += 2) {
+         const int x = (SDL_GameControllerGetAxis(c, ax[k]) + 32768) >> 8, y = (SDL_GameControllerGetAxis(c, ax[k + 1]) + 32768) >> 8;
+-        const int dz = k ? 0x18 : 0x20; if (std::abs(x - 128) > dz || std::abs(y - 128) > dz) { st[k] = x; st[k + 1] = y; }
++        const int dz = k ? 0x18 : 0x20; if (std::abs(x - 128) > dz || std::abs(y - 128) > dz) { st[k] = x; st[k + 1] = y; }      // (only for the menus: the game gets pad_time.cpp's)
+     }
+ }
+ static u64 s_cursor_t = 1;                         // when the mouse last moved (0: the pointer is hidden)
+@@ -1373,6 +1411,9 @@
+     hush = eat && (u || d || x || o || (all & PAD_START)); if (!eat) return false; b &= PAD_SELECT; b2 &= PAD_SELECT; return true;
+ }
+ #include "frontend_opts.inc"
++#if defined(__ANDROID__) || defined(MVP_TOUCH_TEST)
++static bool touch_tick();
++#endif
+ static void poll_input() {
+     SDL_Event e;
+     while (next_event(&e)) {
+@@ -1410,6 +1451,9 @@
+     auto held = [&](int b) { return K[b] > 0 && K[b] < SDL_NUM_SCANCODES && (s_tap_key[K[b]] || pad_key_held(b)); };
+     g_fast_forward = held(BIND_FAST) && !g_quick;
+     static const u16 bit[BIND_PADS] = {PAD_CROSS, PAD_CIRCLE, PAD_SQUARE, PAD_TRIANGLE, PAD_L1, PAD_R1, PAD_L2, PAD_R2, PAD_L3, PAD_R3, PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_START, PAD_SELECT};
++#if defined(__ANDROID__) || defined(MVP_TOUCH_TEST)
++    if (touch_tick()) { run_menu(); return; }
++#endif
+     pads_scan(false); feel_send(s_pad, s_pad2); pad_devices(s_pad, s_pad2, SDL_GetKeyboardFocus() == s_win); pad_pump(); const PadSnap in1 = pad_look(0), in2 = pad_look(1);
+     u16 b = in1.buttons, b2 = in2.buttons; for (int i = 0; i < BIND_PADS; i++) { const bool st = i == BIND_START; if (held(i) || (!st && pad_held(0, g_settings.pad[i]))) b |= bit[i]; if (!st && pad_held(1, g_settings.pad[i])) b2 |= bit[i]; }      // (START of a controller may be half of what opens the settings: pad_time.cpp)
+     if (extern bool pad_menu_chord(); pad_menu_chord() && !g_quick) { if (g_photo) photo_leave(); else run_menu(); return; }
+@@ -1498,6 +1542,11 @@
+ }
+ #else
+ static std::vector<std::string> pick_files(bool music, bool mod = false) {
++#if defined(__ANDROID__)
++    extern std::vector<std::string> android_pick_files(bool, bool, void (*)(int));
++    std::vector<std::string> picked = android_pick_files(music, mod, [](int percent) { SDL_PumpEvents(); SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL); if (percent >= 0) toast("Copying the file into the game: " + std::to_string(percent) + " %"); present(true); SDL_Delay(10); });
++    if (picked.empty() && !music && !mod && !s_launch_ok) s_launch_msg = "No file chosen, or it could not be copied."; return picked;
++#endif
+ #if defined(__APPLE__)
+     const char* cmd = music
+         ? "osascript -e 'set fs to choose file with prompt \"Choose songs to import (MP3, M4A, FLAC, AIFF, WAV)\" with multiple selections allowed' "
+--- /dev/null
++++ b/runtime/src/frontend_touch.inc
+@@ -0,0 +1,52 @@
++// Android: a controller on the glass. It is one of SDL's virtual controllers, so the game and the menus see it like any other; it goes away while a real one is connected.
++struct TouchKey { float x, y, r; int b, ic; const char* l; u32 rgb; };      // units of 1/1080 of the height; x below 0: from the right edge; b: SDL's button, 100 and 101: the triggers, 200: our menu; l: what stands on it
++static const TouchKey kTouch[] = {
++    {-155, 372, 52, SDL_CONTROLLER_BUTTON_Y, IC_TRIANGLE, "Y", 0xffd23c}, {-155, 548, 52, SDL_CONTROLLER_BUTTON_A, IC_CROSS, "A", 0x6fd44a}, {-243, 460, 52, SDL_CONTROLLER_BUTTON_X, IC_SQUARE, "X", 0x4aa3ff}, {-67, 460, 52, SDL_CONTROLLER_BUTTON_B, IC_CIRCLE, "B", 0xff5a4a},
++    {82, 235, 34, 100, IC_L2, "LT", 0}, {222, 235, 34, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, IC_L1, "LB", 0}, {-82, 235, 34, 101, IC_R2, "RT", 0}, {-222, 235, 34, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, IC_R1, "RB", 0},
++    {155, 742, 42, SDL_CONTROLLER_BUTTON_DPAD_UP, IC_UP, "", 0}, {155, 858, 42, SDL_CONTROLLER_BUTTON_DPAD_DOWN, IC_DOWN, "", 0}, {97, 800, 42, SDL_CONTROLLER_BUTTON_DPAD_LEFT, IC_LEFT, "", 0}, {213, 800, 42, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, IC_RIGHT, "", 0},
++    {-310, 655, 34, SDL_CONTROLLER_BUTTON_RIGHTSTICK, IC_R3, "RS", 0}, {310, 635, 34, SDL_CONTROLLER_BUTTON_LEFTSTICK, IC_L3, "LS", 0}, {62, 118, 44, SDL_CONTROLLER_BUTTON_BACK, IC_CREATE, "", 0}, {170, 118, 44, SDL_CONTROLLER_BUTTON_START, IC_OPTIONS, "", 0}, {-66, 118, 44, 200, -1, "", 0}};
++static int s_trole = 0; extern int control_role(int port);
++static bool s_tmenu = false, s_tidle = false;                             // one of the game's menus; nothing to steer: then only A, the menu and the settings are there
++static bool touch_shown(const TouchKey& q) { return s_tmenu || !s_tidle || q.ic == IC_CROSS || q.ic == IC_OPTIONS || q.ic < 0; }
++static const TouchKey& touch_at(int i) { return kTouch[i]; }               // (the same place everywhere)
++struct TouchStick { float x, y, r; SDL_FingerID id = -1; float vx = 0, vy = 0; };
++static TouchStick s_ts[2] = {{155, 470, 118}, {-155, 790, 100}}; static SDL_Joystick* s_tj = nullptr; static u32 s_tdown = 0;
++static float touch_x(float x, int dw, float k) { return x < 0 ? dw + x * k : x * k; }
++static bool real_pad() { for (int i = 0; i < SDL_NumJoysticks(); i++) if (!SDL_JoystickIsVirtual(i) && SDL_IsGameController(i)) return true; return false; }
++static void touch_attach() {                                              // before the controllers are looked at
++    const bool want = !real_pad(); if (want == (s_tj != nullptr)) return;
++    if (!want) { const SDL_JoystickID id = SDL_JoystickInstanceID(s_tj); SDL_JoystickClose(s_tj); s_tj = nullptr; for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_JoystickGetDeviceInstanceID(i) == id) { SDL_JoystickDetachVirtual(i); break; } return; }
++    const int i = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0); if (i < 0 || !(s_tj = SDL_JoystickOpen(i))) { static bool told = false; if (!told) rlog("pad", "no touch controls: %s", SDL_GetError()); told = true; return; }
++    SDL_JoystickSetVirtualAxis(s_tj, SDL_CONTROLLER_AXIS_TRIGGERLEFT, -32768); SDL_JoystickSetVirtualAxis(s_tj, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);
++}
++static bool touch_tick() {                                                // true: the menu button
++    if (!s_tj) return false; { extern bool g_on_field, gs_menu_open(); s_trole = control_role(0); s_tmenu = !g_on_field || gs_menu_open(); static u64 busy = 0; const u64 t = host_time_ns(); if (s_trole || s_tmenu) busy = t; s_tidle = t - busy > 1500000000ull; } int dw, dh; s_pres->drawable_size(dw, dh); const float k = dh / 1080.f; u32 down = 0; bool seen[2] = {};
++    static bool was_menu = false; if (was_menu != s_tmenu) { was_menu = s_tmenu; for (TouchStick& q : s_ts) q.id = -1; }
++    for (int d = 0; d < SDL_GetNumTouchDevices(); d++) { const SDL_TouchID t = SDL_GetTouchDevice(d); for (int f = 0; f < SDL_GetNumTouchFingers(t); f++) {
++        const SDL_Finger* g = SDL_GetTouchFinger(t, f); if (!g) continue; const float x = g->x * dw, y = g->y * dh; bool stick = false;
++        for (int s = 0; s < 2; s++) { TouchStick& q = s_ts[s]; const float dx = x - touch_x(q.x, dw, k), dy = y - q.y * k, r = q.r * k; if (q.id != g->id && (q.id != -1 || dx * dx + dy * dy > r * r * 1.3f)) continue;
++            q.id = g->id; seen[s] = stick = true; const float l = std::max(1.f, std::sqrt(dx * dx + dy * dy) / (r * .8f)); q.vx = dx / (r * .8f) / l; q.vy = dy / (r * .8f) / l; break; }
++        if (stick) continue; int best = -1; float bd = 1e9f; for (int i = 0; i < (int)std::size(kTouch); i++) { const TouchKey q = touch_at(i); if (!touch_shown(q)) continue; const float dx = x - touch_x(q.x, dw, k), dy = y - q.y * k, e = std::sqrt(dx * dx + dy * dy) / (q.r * k); if (e < (q.ic == IC_CREATE || q.ic == IC_OPTIONS || q.ic < 0 ? 1.6f : 1.25f) && e < bd) bd = e, best = i; }
++        if (best >= 0) down |= 1u << best; } }
++    for (int s = 0; s < 2; s++) { TouchStick& q = s_ts[s]; if (!seen[s]) { q.id = -1; q.vx = q.vy = 0; } SDL_JoystickSetVirtualAxis(s_tj, s * 2, (Sint16)(q.vx * 32767)); SDL_JoystickSetVirtualAxis(s_tj, s * 2 + 1, (Sint16)(q.vy * 32767)); }
++    bool menu = false; for (int i = 0; i < (int)std::size(kTouch); i++) { const bool on = down >> i & 1, was = s_tdown >> i & 1; const int b = kTouch[i].b; if (b == 200) menu = on && !was; else if (b >= 100) SDL_JoystickSetVirtualAxis(s_tj, b - 100 + SDL_CONTROLLER_AXIS_TRIGGERLEFT, on ? 32767 : -32768); else SDL_JoystickSetVirtualButton(s_tj, b, on); }
++    s_tdown = down; if (down || seen[0] || seen[1]) s_pad_used = true; return menu;
++}
++static void touch_draw(int dw, int dh) {
++    if (!s_tj || s_launcher || s_menu || g_quick) return; const float k = dh / 1080.f;
++    const auto ring = [&](float x, float y, float w, float h, float rad, bool on) { s_ui.rect(x - w, y - h, 2 * w, 2 * h, on ? rgba(255, 255, 255, 90) : rgba(0, 0, 0, 85), rad); s_ui.outline(x - w, y - h, 2 * w, 2 * h, rgba(255, 255, 255, on ? 230 : 120), rad, std::max(2.f, 3 * k)); };
++    const auto word = [&](float x, float y, const char* t, float z, u32 c) { z *= .9f; const float w = ui_text_width(t, z, FONT_BOLD); s_ui.text_base(x - w / 2, y + ui_cap(z, FONT_BOLD) / 2, t, z, c, FONT_BOLD); };
++    if (s_tmenu || !s_tidle) for (const TouchStick& q : s_ts) { if (&q == &s_ts[1] && s_trole == 3 && q.id == -1) continue;      // (the pitch meter lies there: the stick still works, it is only not drawn)
++        const float x = touch_x(q.x, dw, k), y = q.y * k, r = q.r * k, n = r * .50f, kx = x + q.vx * r * .6f, ky = y + q.vy * r * .6f; ring(x, y, r, r, r, false); s_ui.rect(kx - n, ky - n, 2 * n, 2 * n, rgba(255, 255, 255, q.id != -1 ? 190 : 110), n); s_ui.outline(kx - n * .72f, ky - n * .72f, 1.44f * n, 1.44f * n, rgba(0, 0, 0, 70), n * .72f, 3 * k); }
++    bool cross = false;
++    for (int i = 0; i < (int)std::size(kTouch); i++) { const TouchKey q = touch_at(i); if (!touch_shown(q)) continue; const float x = touch_x(q.x, dw, k), y = q.y * k, r = q.r * k; const bool on = s_tdown >> i & 1; const u32 white = rgba(255, 255, 255, on ? 255 : 215);
++        if (q.rgb) { ring(x, y, r, r, r, on); word(x, y, q.l, r * 1.02f, rgba(q.rgb >> 16 & 255, q.rgb >> 8 & 255, q.rgb & 255, on ? 255 : 235)); }
++        else if (q.ic == IC_UP || q.ic == IC_DOWN || q.ic == IC_LEFT || q.ic == IC_RIGHT) {      // one cross, and the arm that is pressed lit
++            if (!cross) { cross = true; TouchKey l{}, t{}; for (int j = 0; j < (int)std::size(kTouch); j++) { if (kTouch[j].ic == IC_LEFT) l = touch_at(j); if (kTouch[j].ic == IC_UP) t = touch_at(j); } const float cx = touch_x(t.x, dw, k), cy = l.y * k, R = (cy - t.y * k) + r * .75f, b = r * .62f; ring(cx, cy, R * 1.12f, R * 1.12f, R * 1.12f, false); s_ui.rect(cx - R, cy - b, 2 * R, 2 * b, rgba(255, 255, 255, 120), b * .4f); s_ui.rect(cx - b, cy - R, 2 * b, R - b, rgba(255, 255, 255, 120), b * .4f); s_ui.rect(cx - b, cy + b, 2 * b, R - b, rgba(255, 255, 255, 120), b * .4f); }
++            if (on) s_ui.rect(x - r * .62f, y - r * .62f, 1.24f * r, 1.24f * r, rgba(255, 255, 255, 235), r * .25f);
++        }
++        else if (q.ic == IC_CREATE || q.ic == IC_OPTIONS || q.ic < 0) { ring(x, y, r, r, r, on); const float u = r * .42f, h = std::max(2.f, r * .11f);
++            if (q.ic == IC_OPTIONS) for (int j = -1; j < 2; j++) s_ui.rect(x - u, y + j * u * .72f - h / 2, 2 * u, h, white); else if (q.ic == IC_CREATE) { s_ui.outline(x - u, y - u, 1.3f * u, 1.3f * u, white, u * .2f, h); s_ui.outline(x - .3f * u, y - .3f * u, 1.3f * u, 1.3f * u, white, u * .2f, h); } else for (int j = -1; j < 2; j++) s_ui.rect(x + j * u * .8f - h, y - h, 2 * h, 2 * h, white, h); }      // menu, view, and three dots: the settings
++        else if (q.ic == IC_L3 || q.ic == IC_R3) { ring(x, y, r, r, r, on); word(x, y, q.l, r * .8f, white); }
++        else { ring(x, y, r * 1.9f, r * .92f, r * .45f, on); word(x, y, q.l, r * .95f, white); } }
++}
+--- a/runtime/src/gfx_preset.cpp
++++ b/runtime/src/gfx_preset.cpp
+@@ -9,7 +9,9 @@
+ #include "settings.h"
+ namespace {
+ struct Preset { int res, aa, aniso, sharp, tex, shadow, shade, field, blur; bool round; };
+-#if defined(__APPLE__)      // every dot costs far more there than the effects do (Ultra on an M6: 13 pictures a second at 4096 x 2688, 38 at 2048 x 1344, 60 at 1536 x 896): all of them, but no supersampling; Automatic Quality finds the size
++#ifdef __ANDROID__
++const Preset kPresets[6] = {{}, {1, 0, 2, 0, 1, 0, 0, 0, 0, false}, {1, 1, 4, 5, 2, 0, 0, 0, 0, false}, {2, 1, 8, 5, 2, 0, 0, 0, 0, false}, {2, 1, 8, 5, 2, 0, 0, 0, 0, false}, {1, 0, 2, 0, 1, 0, 0, 0, 0, false}};      // (a phone: Performance, Balanced and High; the last two are the same again and are not offered)
++#elif defined(__APPLE__)      // every dot costs far more there than the effects do (Ultra on an M6: 13 pictures a second at 4096 x 2688, 38 at 2048 x 1344, 60 at 1536 x 896): all of them, but no supersampling; Automatic Quality finds the size
+ const Preset kPresets[6] = {{}, {1, 1, 4, 0, 1, 0, 0, 0, 0, false}, {2, 4, 8, 0, 2, 1, 1, 1, 1, true}, {2, 4, 16, 5, 2, 2, 2, 1, 1, true}, {2, 4, 16, 10, 3, 3, 3, 2, 1, true}, {1, 4, 4, 0, 1, 0, 0, 0, 0, false}};      // (the last: Handheld, as elsewhere)
+ #else
+ const Preset kPresets[6] = {{}, {1, 1, 4, 0, 1, 0, 0, 0, 0, false}, {2, 4, 8, 0, 2, 1, 1, 1, 1, true}, {0, 3, 16, 5, 2, 2, 2, 1, 1, true}, {4, 5, 16, 10, 3, 3, 3, 2, 1, true}, {1, 4, 4, 0, 1, 0, 0, 0, 0, false}};      // (the last: Handheld, for a small screen and a processor and graphics card that share little power)
+--- a/runtime/src/gs.cpp
++++ b/runtime/src/gs.cpp
+@@ -1896,18 +1896,35 @@
+ }
+ extern std::atomic<bool> g_gate_shot; bool bc_gate(); bool bc_gate_on(); void bc_shot(unsigned tex, int w, int h);
+ extern struct LiveView { float x, y, w, h; bool show; } g_lv; extern std::atomic<bool> g_live_view;
+-static void bc_quads(const std::vector<BcQuad>& list, float W, GpuState st, const Vtx& like) {      // pictures of the runtime's own, on 1920 x 1080
++bool bc_at_left(int element);
++extern float g_hud_k; static bool s_narrow = false;                 // s_narrow: this one has been drawn narrower already (prim_kick)
++// On a screen wider than 16:9 they are drawn narrower around the middle, so that nothing is stretched. What goes from edge to edge (the ticker's bar, a field behind a menu) still does
++static inline float bc_x(float x, bool whole) { return whole || g_hud_k > .999f ? x : 960 + (x - 960) * g_hud_k; }
++// cover: 1 the cover athlete, 2 the field: pictures that fill the page are cut, not stretched. shift: a card that belongs to the left edge goes there, whole
++static void bc_quads(const std::vector<BcQuad>& list, float W, GpuState st, const Vtx& like, int cover = 0, bool shift = false) {      // pictures of the runtime's own, on 1920 x 1080
+     st.kind = 2; st.tme = 1; st.fge = 0; st.fba = 0; st.fbmsk = 0; st.iip = 0; st.fst = 1; st.bil = 1; st.tfx = 0; st.tcc = 1; st.wms = st.wmt = 1; st.abe = 1; st.alpha = 0x44; st.zmsk = 1; st.test = 0; st.hsx = st.hsy = 1; st.sx0 = st.sy0 = 0; st.sx1 = (int)W - 1; st.sy1 = 447;
++    bool edge = false; if (g_hud_k < .999f) { bool bar = false; for (const BcQuad& q : list) { edge |= !q.free && !q.turn && q.x > -4 && q.x <= 2 && q.w > 300 && q.w < 1500 && q.h > 900; bar |= q.w >= 1800; } edge = edge && !bar; }      // (a board from top to bottom at the left, with all that is on it)
+     for (const BcQuad& q : list) {
+         st.tex = q.tex; st.tex_w = (u16)q.tw; st.tex_h = (u16)q.th; Vtx p[4];
+         st.alpha = q.add ? 0x48 : 0x44; st.fst = !q.free;
+         if (q.free) {                                                       // in the room: its corners, and how near they are, so that the picture on it lies right
+-            for (int i = 0; i < 4; i++) { p[i] = like; p[i].x = q.c[i][0] * W / 1920; p[i].y = q.c[i][1] * 448 / 1080; p[i].r = (q.rgb >> 16 & 255) * 128 / 255.f; p[i].g = (q.rgb >> 8 & 255) * 128 / 255.f; p[i].b = (q.rgb & 255) * 128 / 255.f; p[i].a = 128 * q.a; p[i].u = p[i].v = 0; p[i].q = q.c[i][2]; p[i].s = (i & 1 ? q.u1 : q.u0) * p[i].q; p[i].t = (i & 2 ? q.v1 : q.v0) * p[i].q; }
++            float cx0 = 1e9f, cx1 = -1e9f; for (auto& c : q.c) { cx0 = std::min(cx0, c[0]); cx1 = std::max(cx1, c[0]); } const bool full = cx0 <= 2 && cx1 >= 1918;
++            for (int i = 0; i < 4; i++) { p[i] = like; p[i].x = (bc_x(q.c[i][0], full) + (shift && !full ? -960 * (1 - g_hud_k) : 0)) * W / 1920; p[i].y = q.c[i][1] * 448 / 1080; p[i].r = (q.rgb >> 16 & 255) * 128 / 255.f; p[i].g = (q.rgb >> 8 & 255) * 128 / 255.f; p[i].b = (q.rgb & 255) * 128 / 255.f; p[i].a = 128 * q.a; p[i].u = p[i].v = 0; p[i].q = q.c[i][2]; p[i].s = (i & 1 ? q.u1 : q.u0) * p[i].q; p[i].t = (i & 2 ? q.v1 : q.v0) * p[i].q; }
++            gpu_prim(st, (const GpuVtx*)p, 3); gpu_prim(st, (const GpuVtx*)(p + 1), 3); continue;
++        }
++        const bool whole = (q.x <= 2 && q.x + q.w >= 1918) || (!q.turn && q.w >= 1800); const float side = edge || (shift && !whole) ? -960 * (1 - g_hud_k) : !q.turn && q.x > -60 && q.x + q.w < 190 && q.h > 700 || q.turn && q.x < 20 && q.x + q.w < 190 ? -960 * (1 - g_hud_k) + (q.turn ? 34 * g_hud_k : 0) : 0;      // (side: the rail and the helmet on it belong to the left edge)
++        if (cover && !whole && !q.turn && q.w > 800 && q.w < 960 && q.h > 950 && g_hud_k < .999f) {
++            const float gap = 960 / g_hud_k - 960, f = std::min(1.f, gap / q.w), x1 = bc_x(q.x, false), x0 = x1 - gap * g_hud_k; for (int i = 0; i < 4; i++) { p[i] = like; p[i].x = (i & 1 ? x1 + .5f : x0) * W / 1920; p[i].y = (q.y + (i & 2 ? q.h : 0)) * 448 / 1080; p[i].r = p[i].g = p[i].b = 128; p[i].a = 128 * q.a; p[i].u = (i & 1 ? q.u0 : q.u0 + (q.u1 - q.u0) * f) * q.tw; p[i].v = (i & 2 ? q.v1 : q.v0) * q.th; p[i].s = p[i].t = 0; p[i].q = 1; }
++            gpu_prim(st, (const GpuVtx*)p, 3); gpu_prim(st, (const GpuVtx*)(p + 1), 3);
++        }
++        if (cover && whole && !q.turn && q.h > 1000 && g_hud_k < .999f) {      // as large as the launcher draws it (sb_ui.inc, sb_cover): in units of the screen, which is DW x 1080
++            const float DW = 1920 / g_hud_k, z = q.w / 1920, ax = cover == 1 ? 1360.f : 960.f, ay = cover == 1 ? 30.f : 540.f, k = z / g_hud_k, w = 1920 * k, h = 1080 * k, x0 = std::min(0.f, std::max(DW - w, (DW - 1920) / 2 + ax - ax * k + q.x - ax * (1 - z))), y0 = std::min(0.f, std::max(1080 - h, ay - ay * k));
++            for (int i = 0; i < 4; i++) { p[i] = like; p[i].x = (x0 + (i & 1 ? w : 0)) * W / DW; p[i].y = (y0 + (i & 2 ? h : 0)) * 448 / 1080; p[i].r = p[i].g = p[i].b = 128; p[i].a = 128 * q.a; p[i].u = (i & 1 ? q.u1 : q.u0) * q.tw; p[i].v = (i & 2 ? q.v1 : q.v0) * q.th; p[i].s = p[i].t = 0; p[i].q = 1; }
+             gpu_prim(st, (const GpuVtx*)p, 3); gpu_prim(st, (const GpuVtx*)(p + 1), 3); continue;
+         }
+         for (int i = 0; i < 4; i++) {
+             float x = q.x + (i & 1 ? q.w : 0), y = q.y + (i & 2 ? q.h : 0); if (q.turn) { const float dx = x - q.cx, dy = y - q.cy, k = std::cos(q.turn), l = std::sin(q.turn); x = q.cx + dx * k - dy * l; y = q.cy + dx * l + dy * k; }
+-            p[i] = like; p[i].x = x * W / 1920; p[i].y = y * 448 / 1080; p[i].r = p[i].g = p[i].b = 128; p[i].a = 128 * q.a;
++            p[i] = like; p[i].x = (bc_x(x, whole) + side) * W / 1920; p[i].y = y * 448 / 1080; p[i].r = p[i].g = p[i].b = 128; p[i].a = 128 * q.a;
+             p[i].u = (i & 1 ? q.u1 : q.u0) * q.tw; p[i].v = (i & 2 ? q.v1 : q.v0) * q.th; p[i].s = p[i].t = 0; p[i].q = 1;
+         }
+         gpu_prim(st, (const GpuVtx*)p, 3); gpu_prim(st, (const GpuVtx*)(p + 1), 3);
+@@ -1934,7 +1951,7 @@
+         static int side[2] = {}; int& near = side[x0 + x1 > W]; if (best >= 0) near = last = s_team_seen[best].id; const int who = last ? last : near;      // (a page without logos: the schools of the page before)
+         u32 c1 = 0x3a4440, c2 = 0; if (who) gs_team_colors(who, c1, c2); sb_hint(0, c1);
+     }
+-    bc_quads(sb_mark(mat, x0 * X, y0 * Y, (x1 - x0) * X, (y1 - y0) * Y, a, g_gs_frame + 1, sb_ms(), s_page_seen, s_hr_sx * W / 1920, s_hr_scale * 448 / 1080.0f), W, st, v[nv - 1]);
++    bc_quads(sb_mark(mat, x0 * X, y0 * Y, (x1 - x0) * X, (y1 - y0) * Y, a, g_gs_frame + 1, sb_ms(), s_page_seen, s_hr_sx * W / 1920, s_hr_scale * 448 / 1080.0f), W, st, v[nv - 1], mat == 100 + 0 ? 2 : 1);
+     if (s_ink_frame != g_gs_frame) { s_ink_frame = g_gs_frame; s_ink_n = 0; } for (const SbInk& r : sb_inks()) s_ink_rect[s_ink_n++ % 96] = {r.x0 / X, r.y0 / Y, r.x1 / X, r.y1 / Y, false, (u8)r.mat};
+ }
+ static bool sb_shift(const DrawState& d, u8 kind, Vtx* v, int nv, GpuState& st) {      // what the game draws itself, on its way in with the sheet it stands on
+@@ -1959,7 +1976,7 @@
+     if (element < 0 || element > 18 || (at[element] == g_gs_frame + 1 && !s_replaying_fwd())) return; at[element] = g_gs_frame + 1;
+     const float W = (float)(d.fbw * 64), a = std::min(1.0f, v[nv - 1].a / 128);
+     if (W < 256 || a <= 0) return;
+-    bc_quads(bc_frame(element, a, s_hr_sx * W / 1920, s_hr_scale * 448 / 1080.0f), W, st, v[nv - 1]);
++    bc_quads(bc_frame(element, a, s_hr_sx * W / 1920, s_hr_scale * 448 / 1080.0f), W, st, v[nv - 1], 0, bc_at_left(element));
+ }
+ // The picture is complete and about to be shown: what has to be seen now although the game shows nothing of its own (a home run while he trots around the bases, the line score between the halves)
+ static bool s_lv_due = false; static void bc_lines() { s_lv_due = false; if (!s_bc_last.have) return; s_fast.on = false; Vtx v = s_bc_last.v; v.a = 128; bc_put(9, s_bc_last.d, s_bc_last.st, &v, 1); }
+@@ -2088,6 +2105,13 @@
+         if (st.sx0 > 0 || st.sx1 < (int)W - 1) { st.sx0 = std::max(0, (int)std::floor(X((float)st.sx0))); st.sx1 = (int)std::ceil(X(st.sx1 + 1.f)) - 1; }
+         if (st.sy0 > 0 || st.sy1 < 447) { st.sy0 = std::max(0, (int)std::floor(Y((float)st.sy0))); st.sy1 = (int)std::ceil(Y(st.sy1 + 1.f)) - 1; } menu = true;
+     }
++    if (g_hud_k < .999f && !s_narrow && nv <= 3 && (s_in_menus || sb_on(g_gs_frame + 1)) && (kind == 3 || kind == 2) && (d.fbp == pic_main() || fb_is_display(d.fbp / 32)) && (kind == 3 || (v[0].z >= 16777200.0f && v[nv - 1].z >= 16777200.0f))) {      // the menus: what the game draws itself gets as narrow as the sheets it lies on
++        const float W = (float)(d.fbw * 64); float x0 = v[0].x, x1 = x0; for (int i = 1; i < nv; i++) { x0 = std::min(x0, v[i].x); x1 = std::max(x1, v[i].x); }
++        if (W >= 256 && !(x0 <= 2 && x1 >= W - 2)) {
++            if (v != sized) { std::copy(v, v + nv, sized); v = sized; } auto X = [&](float x) { return W / 2 + (x - W / 2) * g_hud_k; }; for (int i = 0; i < nv; i++) sized[i].x = X(sized[i].x);
++            if (st.sx0 > 0 || st.sx1 < (int)W - 1) { st.sx0 = std::max(0, (int)std::floor(X((float)st.sx0))); st.sx1 = (int)std::ceil(X(st.sx1 + 1.f)) - 1; } menu = true;
++        }
++    }
+     // (not where a picture or its colour depends on the place on the screen: school colours, lettering on bars; nor for the 8x8 white one of plain rectangles, the next of them can stand for a board)
+     s_fast.on = !s_stray_log && !menu && !backdrop && !ik.mark && kind == 2 && d.tme && !aux && !(s_tex_entry && s_tex_entry->td && s_tex_entry->td->mat >= WALL_SHEET && v[0].li < -.5f) && (d.tw != 3 || d.th != 3 || s_ink_of.empty()) && s_tex_entry && !s_tex_entry->logo && s_tex_entry->slot < 0 && (s_ink_of.empty() || !ik.kind || ik.kind == 3);
+     if (s_fast.on) { s_fast.cover = ik.kind == 3 && !s_ink_of.empty(); s_fast.st = st; s_fast.serial = s_state_serial; s_fast.prep = s_prep_epoch; s_fast.sx0 = d.sx0; s_fast.sy0 = d.sy0; s_fast.sx1 = d.sx1; s_fast.sy1 = d.sy1; }
+@@ -2112,6 +2136,7 @@
+ static u64 s_own[8], s_gpu_touched[8], s_own_c[8], s_touched_c[8];   // *_c: colour pages only (Z24 top bytes stay valid in VRAM)
+ static bool s_own_any = false, s_gpu_stale = false;
+ static u32 s_gz_bp = ~0u, s_gz_psm = Z24;               // Z buffer used by the GPU draws
++static u64 s_aux_draws_n(), s_aux_reads_n();
+ static u64 s_own_downloads = 0, s_own_resyncs = 0;
+ static const bool s_ownlog = std::getenv("MVP_OWNLOG") != nullptr; static int s_ownlog_n = 0;
+ static inline bool bit_test(const u64* b, u32 p) { return (b[(p & 511) >> 6] >> (p & 63)) & 1; }
+@@ -2141,6 +2166,7 @@
+     s_own_any = false; own_mark_clear();
+     gs_sync();
+     s_own_downloads++;
++    { static std::map<std::string, int> why_n; static u64 told = 0; why_n[why]++; if (g_gs_frame - told >= 600) { told = g_gs_frame; std::string s; for (auto& p : why_n) s += " " + p.first + " " + std::to_string(p.second) + ";"; rlog("readback", "the picture was needed by the processor:%s bloom %llu drawn, %llu read", s.c_str(), (unsigned long long)s_aux_draws_n(), (unsigned long long)s_aux_reads_n()); why_n.clear(); } }
+     if (s_ownlog && s_ownlog_n++ < 200) fprintf(stderr, "[own] f=%llu download (%s)\n", (unsigned long long)g_gs_frame, why);
+     static std::vector<u32> col; static std::vector<float> z;
+     bool zown = false;
+@@ -2210,7 +2236,7 @@
+ }
+ // ---- the bloom buffer (gpu_aux_*): drawn by sampling the main target, then blended over it, all within a frame
+ struct AuxBuf { bool valid = false; u32 fbp = 0, fbw = 0; int w = 0, h = 0; u64 pages[8] = {}, frame = 0, picture = 0; };
+-static AuxBuf s_aux; static u64 s_aux_draws = 0, s_aux_reads = 0;
++static AuxBuf s_aux; static u64 s_aux_draws = 0, s_aux_reads = 0; static u64 s_aux_draws_n() { return s_aux_draws; } static u64 s_aux_reads_n() { return s_aux_reads; }
+ static const bool s_aux_off = std::getenv("MVP_NO_GPU_BLOOM") != nullptr;
+ static void aux_vram(std::vector<u32>& px, bool store) {
+     for (int y = 0; y < s_aux.h; y++) for (int x = 0; x < s_aux.w; x++) {
+@@ -3017,7 +3043,7 @@
+         if (same || (prim == 6 && !d.tme && (d.test & 0x7ffff) == 0x32001)) {
+             if (!same) { at = g_gs_frame; rect[0] = d.sx0; rect[1] = d.sx1; rect[2] = d.sy0; rect[3] = d.sy1; }
+             if (g_lv.show && prim >= 3 && bc_wants()) {
+-                const float W = d.fbw * 64.f, X = g_lv.x * W / 1920, Y = g_lv.y * 448 / 1080, w = g_lv.w * W / 1920, h = g_lv.h * 448 / 1080, sw = d.sx1 + 1.f - d.sx0, sh = d.sy1 + 1.f - d.sy0, k = h / sh; const bool flat = !d.tme && (prim == 6 || prim == 3); const int nv = prim == 6 ? 2 : 3;
++                const float W = d.fbw * 64.f, K = g_hud_k < .999f ? g_hud_k : 1.f, X = W / 2 + (g_lv.x * W / 1920 - W / 2) * K, Y = g_lv.y * 448 / 1080, w = g_lv.w * W / 1920 * K, h = g_lv.h * 448 / 1080, sw = d.sx1 + 1.f - d.sx0, sh = d.sy1 + 1.f - d.sy0, k = h / sh; const bool flat = !d.tme && (prim == 6 || prim == 3); const int nv = prim == 6 ? 2 : 3;
+                 DrawState m = d; m.sx0 = (int)std::ceil(X) + 1; m.sx1 = (int)std::floor(X + w) - 2; m.sy0 = (int)std::ceil(Y) + 1; m.sy1 = (int)std::floor(Y + h) - 2; s_lv_due = true; Vtx q[3];
+                 for (int i = 0; i < nv; i++) { q[i] = s_vq[i]; if (flat) { q[i].x = X + (q[i].x + .5f - d.sx0) * w / sw; q[i].y = Y + (q[i].y + .5f - d.sy0) * h / sh; } else { q[i].x = X + w / 2 + (q[i].x + .5f - d.sx0 - sw / 2) * k; q[i].y = Y + h / 2 + (q[i].y + .5f - d.sy0 - sh / 2) * k; q[i].li = moved_light(s_vq[i].li, k, d.sx0 + sw / 2 - .5f - (X + w / 2) / k, d.sy0 + sh / 2 - .5f - (Y + h / 2) / k); } }
+                 submit(m, prim == 6 ? 3 : 2, q, nv); s_fast.on = false;
+@@ -3051,9 +3077,10 @@
+     // copies of rendered pictures (blur, depth of field).
+     static u64 s_3d_frame = ~0ull;           // the frame in which the 3D scene was drawn (depth-tested triangles into the picture)
+     if (draw && g_hud_k < 0.999f && prim >= 3 && prim <= 5 && (d.test & 0x10000) && ((d.test >> 17) & 3) >= 2 && d.fbp == pic_main()) s_3d_frame = g_gs_frame;
+-    if (draw && (prim == 6 || (prim >= 3 && prim <= 5)) && g_hud_k < 0.999f && s_3d_frame == g_gs_frame && (d.fbp == pic_main() || fb_is_display(d.fbp / 32))
++    if (draw && (prim == 6 || (prim >= 3 && prim <= 5)) && g_hud_k < 0.999f && s_3d_frame == g_gs_frame && !(s_in_menus || sb_on(g_gs_frame + 1)) && (d.fbp == pic_main() || fb_is_display(d.fbp / 32))
+         && (!(d.test & 0x10000) || ((d.test >> 17) & 3) == 1)
+         && !(d.tme && (tex_in_picture(d.tbp) || fb_is_display(d.tbp / 32) || ((d.tpsm == CT32 || d.tpsm == CT24) && d.tbw >= 4 && (1u << d.tw) >= 256)))   // copies of rendered pictures (blur, depth of field, strips)
++        && (prim == 6 || (s_vq[0].z >= 16777200.0f && s_vq[1].z >= 16777200.0f && s_vq[2].z >= 16777200.0f))      // (what lies on the glass: pieces of the field are drawn without a depth test, too)
+         && !(!s_dof_off && dof_is_layer(d))) {
+         const int nv = prim == 6 ? 2 : 3;
+         float x0 = s_vq[0].x, x1 = s_vq[0].x;
+@@ -3068,7 +3095,7 @@
+             hud.sx1 = (int)std::ceil(hud_x(d.sx1 + 1)) - 1;
+             Vtx q[3];
+             for (int k = 0; k < nv; k++) { q[k] = s_vq[k]; q[k].x = hud_x(q[k].x); }
+-            if (hud.sx0 <= hud.sx1) submit(hud, prim == 6 ? 3 : 2, q, nv);
++            s_narrow = true; if (hud.sx0 <= hud.sx1) submit(hud, prim == 6 ? 3 : 2, q, nv); s_narrow = false;
+             draw = false;
+         }
+     }
+@@ -3460,7 +3487,7 @@
+ static bool fast_allowed() {                             // the debugging aids look at every primitive in prim_kick / submit
+     static const bool off = [] { for (const char* e : {"MVP_NO_FASTTRI", "MVP_DECLOG", "MVP_PICSRC", "MVP_VWATCH", "MVP_NO_PREP", "MVP_TEXUSE", "MVP_TEXAT", "MVP_GSLOG", "MVP_GSLOG_TBP", "MVP_GSTRACE",
+         "MVP_MATDBG", "MVP_REPLAY_PRIMS", "MVP_REPLAY_LOG", "MVP_REPLAY_NOHUD"}) if (std::getenv(e)) return true; return false; }();
+-    return !off && g_hud_k >= 0.999f && s_prims_frame < 0;
++    return !off && s_prims_frame < 0;
+ }
+ // the normals of the next packet and the light they stand in (vu1.cpp, "path 9")
+ bool g_want_normals = true; static struct { u32 n = 0; bool good = false; float rows[GPU_LIGHT_ROWS * 4]; float m[16]; float nrm[200 * 3]; } s_nrm;
+@@ -3520,7 +3547,7 @@
+         if (s_vcount < 3) s_vq[s_vcount++] = v;
+         s_vtotal++;
+         if (s_vcount < need[prim]) continue;
+-        if (fast_ok && draw && s_fast.on && s_fast.serial == s_state_serial && s_fast.prep == s_prep_epoch && !s_gpu_stale && !s_dec.pending && !s_skip_draw) {
++        if (fast_ok && draw && s_fast.on && s_fast.serial == s_state_serial && s_fast.prep == s_prep_epoch && !s_gpu_stale && !s_dec.pending && !s_skip_draw && (g_hud_k >= .999f || v.z < 16777200.0f)) {
+             const Vtx *a = &s_vq[0], *b = &s_vq[1], *e = &s_vq[2];
+             const float x0 = std::min(std::min(a->x, b->x), e->x), x1 = std::max(std::max(a->x, b->x), e->x), y0 = std::min(std::min(a->y, b->y), e->y), y1 = std::max(std::max(a->y, b->y), e->y);
+             bool ok = true;
+--- a/runtime/src/gs_dma.cpp
++++ b/runtime/src/gs_dma.cpp
+@@ -589,17 +589,24 @@
+ struct DtCmd { u8 op = 0; u64 a = 0, b = 0; GtCmd c{}; std::function<void()> fn; };
+ static const u32 DT_CAP = 1 << 12; static DtCmd s_dq[DT_CAP]; alignas(64) static std::atomic<u32> s_dq_head{0}; alignas(64) static std::atomic<u32> s_dq_tail{0};
+ static std::mutex s_dq_mx; static std::condition_variable s_dq_cv; static std::atomic<bool> s_dt_sleeps{false};
++#ifdef __ANDROID__
++static const int kLook = 1500;
++struct Nap { u64 t0 = 0; bool operator()() { const u64 t = host_time_ns(); if (!t0) t0 = t; if (t - t0 < 40000) return false; std::this_thread::sleep_for(std::chrono::microseconds(60)); return true; } };
++#else
++static const int kLook = 4000;
++struct Nap { bool operator()() { return false; } };
++#endif
+ u64 g_dt_wait_ns = 0, g_dt_busy_ns = 0; void host_sent_messages(); static inline void vt_pause(); static void dt_exec(DtCmd& d);
+ static bool dt_idle() { return s_dq_tail.load(std::memory_order_acquire) == s_dq_head.load(std::memory_order_relaxed); } bool dt_free() { return dt_idle(); }
+ static void dt_push(DtCmd&& d) {
+-    const u32 h = s_dq_head.load(std::memory_order_relaxed); while (h - s_dq_tail.load(std::memory_order_acquire) >= DT_CAP) std::this_thread::yield();
++    const u32 h = s_dq_head.load(std::memory_order_relaxed); { Nap nap; while (h - s_dq_tail.load(std::memory_order_acquire) >= DT_CAP) if (!nap()) std::this_thread::yield(); }
+     s_dq[h % DT_CAP] = std::move(d); s_dq_head.store(h + 1, std::memory_order_seq_cst);
+     if (s_dt_sleeps.load(std::memory_order_seq_cst)) { std::lock_guard<std::mutex> lk(s_dq_mx); s_dq_cv.notify_one(); }
+ }
+ static void dt_wait() {                             // main thread: until everything is drawn
+     if (!s_dt || t_on_dt || dt_idle()) return;
+     const u64 t0 = host_time_ns(); u64 told = t0;
+-    for (int n = 0; !dt_idle();) { vt_pause(); if ((++n & 255) == 0) { std::this_thread::yield(); const u64 t = host_time_ns(); if (t - told > 4000000) { told = t; host_sent_messages(); } } }      // (the driver may ask the window something, and that is the main thread's)
++    Nap nap; for (int n = 0; !dt_idle();) { vt_pause(); if ((n & 15) == 15 && nap()) n |= 255; if ((++n & 255) == 0) { std::this_thread::yield(); const u64 t = host_time_ns(); if (t - told > 4000000) { told = t; host_sent_messages(); } } }      // (the driver may ask the window something, and that is the main thread's)
+     g_dt_wait_ns += host_time_ns() - t0;
+ }
+ static void thread_first() {      // (a Mac may put a thread that says nothing on its slow cores)
+@@ -609,10 +616,13 @@
+ }
+ static void dt_main() {
+     thread_first(); t_on_dt = true; { extern void host_thread_cores(bool); host_thread_cores(true); } { extern void prof_thread(const char*); prof_thread("draw"); }
++#ifdef __ANDROID__
++    { extern void android_hint_thread(); android_hint_thread(); }
++#endif
+     for (int idle = 0;;) {
+         const u32 t = s_dq_tail.load(std::memory_order_relaxed);
+         if (t != s_dq_head.load(std::memory_order_acquire)) { const u64 t0 = host_time_ns(); DtCmd& d = s_dq[t % DT_CAP]; dt_exec(d); d.fn = nullptr; s_dq_tail.store(t + 1, std::memory_order_release); g_dt_busy_ns += host_time_ns() - t0; idle = 0; continue; }
+-        if (++idle < 4000) { vt_pause(); if ((idle & 63) == 0) std::this_thread::yield(); continue; }
++        if (++idle < kLook) { vt_pause(); if ((idle & 63) == 0) std::this_thread::yield(); continue; }
+         { extern void frontend_ring(); frontend_ring(); }
+         std::unique_lock<std::mutex> lk(s_dq_mx); s_dt_sleeps = true; if (s_dq_tail.load() == s_dq_head.load(std::memory_order_seq_cst)) s_dq_cv.wait_for(lk, std::chrono::milliseconds(2)); s_dt_sleeps = false;
+     }
+@@ -665,10 +675,10 @@
+ static u8* vo_begin(size_t size) {                                  // room for one record in one piece
+     u64 h = s_vo_head.load(std::memory_order_relaxed); const size_t at = h % VO_CAP;
+     if (at + size > VO_CAP) {
+-        const size_t rest = VO_CAP - at; while (h + rest - s_vo_tail.load(std::memory_order_acquire) > VO_CAP) std::this_thread::yield();
++        const size_t rest = VO_CAP - at; Nap nap; while (h + rest - s_vo_tail.load(std::memory_order_acquire) > VO_CAP) if (!nap()) std::this_thread::yield();
+         VoHead k{VO_SKIP, 0, 0, (u32)rest}; std::memcpy(s_vo + at, &k, sizeof k); h += rest; s_vo_head.store(h, std::memory_order_release);
+     }
+-    while (h + size - s_vo_tail.load(std::memory_order_acquire) > VO_CAP) std::this_thread::yield();
++    Nap nap; while (h + size - s_vo_tail.load(std::memory_order_acquire) > VO_CAP) if (!nap()) std::this_thread::yield();
+     return s_vo + h % VO_CAP;
+ }
+ static void vo_end(size_t size) { s_vo_head.store(s_vo_head.load(std::memory_order_relaxed) + size, std::memory_order_release); }
+@@ -681,6 +691,9 @@
+ static void vt_frame(u64 frame) { extern void gs_frame_begin(u64 frame); if (vt_worker()) vo_put(VO_FRAME, 0, &frame, 8); else gs_frame_begin(frame); }
+ static void gt_main() {
+     thread_first(); t_on_gt = true; { extern void host_thread_cores(bool); host_thread_cores(true); } { extern void prof_thread(const char*); prof_thread("3d"); }
++#ifdef __ANDROID__
++    { extern void android_hint_thread(); android_hint_thread(); }
++#endif
+     int idle = 0;
+     for (;;) {
+         u32 t = s_gt_tail.load(std::memory_order_relaxed);
+@@ -692,10 +705,16 @@
+             continue;
+         }
+         s_gt_busy = false;
+-        if (s_vt) { if (++idle < 4000) { vt_pause(); if ((idle & 63) == 0) std::this_thread::yield(); continue; } }
++        if (s_vt) { if (++idle < kLook) { vt_pause(); if ((idle & 63) == 0) std::this_thread::yield(); continue; } }
+         else if (++idle < 2000) { std::this_thread::yield(); continue; }
+         std::unique_lock<std::mutex> lk(s_gt_mx);
++        
++#ifdef __ANDROID__
++        if (s_gt_tail.load() == s_gt_head.load()) s_gt_cv.wait_for(lk, std::chrono::microseconds(1000));
++#else
+         s_gt_cv.wait_for(lk, std::chrono::microseconds(300));
++#endif
++
+     }
+ }
+ static void gt_start() {
+@@ -751,7 +770,7 @@
+     if (ch == 1) {
+         // keep the EE at most two frames ahead of the graphics thread
+         s_gt_pending_frames++;
+-        while ((s_gt_on || s_vt) && s_gt_pending_frames.load() > 2) { s_gt_cv.notify_one(); std::this_thread::yield(); gt_poll_events(); }
++        Nap nap; while ((s_gt_on || s_vt) && s_gt_pending_frames.load() > 2) { s_gt_cv.notify_one(); if (!nap()) std::this_thread::yield(); gt_poll_events(); }
+     }
+     gt_push(c);
+ }
+@@ -779,7 +798,7 @@
+ // main thread, waiting in a guest spin loop: sleep until the graphics thread posts an event (or ns pass)
+ void gt_wait_event(u64 ns) {
+     if (s_vt && !vt_quiet()) {                                      // the other thread is at work: something comes at any moment
+-        const u64 end = host_time_ns() + std::min<u64>(ns, 100000); while (s_vo_head.load(std::memory_order_acquire) == vo_at() && !vt_quiet() && host_time_ns() < end) for (int i = 0; i < 16; i++) vt_pause();
++        Nap nap; const u64 end = host_time_ns() + std::min<u64>(ns, 100000); while (s_vo_head.load(std::memory_order_acquire) == vo_at() && !vt_quiet() && host_time_ns() < end) { if (nap()) continue; for (int i = 0; i < 16; i++) vt_pause(); }
+         return;
+     }
+     if (s_dt && !dt_idle()) { std::unique_lock<std::mutex> lk(s_ev_mx); s_ev_cv.wait_for(lk, std::chrono::nanoseconds(std::min<u64>(ns, 100000)), [] { return !s_ev.empty(); }); return; }
+@@ -889,11 +908,11 @@
+ static void vt_sync() {
+     if (s_vt_draining) return; if (s_ahead) { gt_poll_events(); return; }
+     if (!(s_gt_tail.load(std::memory_order_acquire) == s_gt_head.load(std::memory_order_relaxed) && !s_gt_busy.load(std::memory_order_acquire) && s_vo_head.load(std::memory_order_acquire) == vo_at())) {
+-        g_vt_syncs++; s_gt_cv.notify_one(); u64 w0 = 0;
++        g_vt_syncs++; s_gt_cv.notify_one(); u64 w0 = 0; Nap nap;
+         for (int n = 0;;) {
+-            if (s_vo_head.load(std::memory_order_acquire) != vo_at()) { if (w0) { g_vt_wait_ns += host_time_ns() - w0; w0 = 0; } vt_drain(); n = 0; continue; }
++            if (s_vo_head.load(std::memory_order_acquire) != vo_at()) { if (w0) { g_vt_wait_ns += host_time_ns() - w0; w0 = 0; } vt_drain(); n = 0; nap = Nap(); continue; }
+             if (s_gt_tail.load(std::memory_order_acquire) == s_gt_head.load(std::memory_order_relaxed) && !s_gt_busy.load(std::memory_order_acquire) && s_vo_head.load(std::memory_order_acquire) == vo_at()) break;
+-            if (!w0) w0 = host_time_ns(); vt_pause(); if ((++n & 255) == 0) std::this_thread::yield();
++            if (!w0) w0 = host_time_ns(); vt_pause(); if ((++n & 15) == 0 && !nap() && (n & 255) == 0) std::this_thread::yield();
+         }
+         if (w0) g_vt_wait_ns += host_time_ns() - w0;
+     }
+--- a/runtime/src/gs_gpu.cpp
++++ b/runtime/src/gs_gpu.cpp
+@@ -115,6 +115,23 @@
+ // a frame that took much longer than the ones around it gets a line of its own: what it was busy with
+ static u64 s_tex_bytes_sent = 0;
+ u64 g_disc_reads = 0;
++#if defined(__ANDROID__) || defined(MVP_TOUCH_TEST)
++// A phone: no timers on the graphics chip are read. It is the one that is late when the picture has to wait before it can be handed over, and the game misses pictures. 5 x 4, 4 x 3, 3 x 2
++static void quality_tick() {
++    static int n = 0, high = 0, low = 0, want = 0, had = -1; static double t0 = 0, fell = -1e12; static float wait = 0; static double p0 = 0; static u64 f0 = 0;
++    if (had != g_settings.resolution) { had = g_settings.resolution; g_res_step = want = 0; high = low = 0; fell = -1e12; }
++    extern bool gs_unseen(); static double asked = 0; if (want == g_res_step) asked = 0; else if (!asked) asked = prof_ms();
++    if (want != g_res_step && (gs_unseen() || prof_ms() - asked > (want > g_res_step ? 1500 : 30000))) { g_res_step = want; high = -2; low = 0; fprintf(stderr, "[quality] now at step %d, %.1f s after it was asked for\n", want, (prof_ms() - asked) / 1000); }      // (a cut is best; but not for long)
++    wait += (float)(g_gpu_t_present >= p0 ? g_gpu_t_present - p0 : g_gpu_t_present); p0 = g_gpu_t_present;
++    if (++n < 60) return; const double now = prof_ms(), fps = (g_gs_frame - f0) * 1000.0 / std::max(1.0, now - t0); const float ms = wait / n; n = 0; wait = 0; t0 = now; f0 = g_gs_frame;
++    static const double from = std::getenv("MVP_STEP_TEST") ? std::atof(std::getenv("MVP_STEP_TEST")) * 1000 : 0; static const double began = now; const bool late = from > 0 && now - began > from;
++    if (late || (fps < 57 && fps > 20 && ms > 2.2f)) high++; else high = std::min(high, 0);
++    if (fps > 58 && ms < 1.f) low++; else low = 0;
++    extern int settings_internal_res(bool, int*); const bool smallest = settings_internal_res(true, nullptr) <= 2;
++    if (high >= 2 && g_res_step < 2 && want == g_res_step && !smallest) { want = g_res_step + 1; high = low = 0; fell = now; fprintf(stderr, "[quality] %.0f fps, %.1f ms of waiting for the graphics chip a picture: one step smaller (%d) from the next cut on\n", fps, ms, want); }
++    else if (low >= 60 && g_res_step > 0 && want == g_res_step && now - fell > 180000) { want = g_res_step - 1; low = 0; fprintf(stderr, "[quality] room to spare: one step larger (%d) from the next cut on\n", want); }
++}
++#else
+ // Automatic quality: when the graphics card needs nearly all of the time a picture has, the picture is drawn in the next size that should fit, before pictures are missed. It gets larger
+ // again after twenty seconds with room to spare; both where the camera cuts or a menu is open. Is it bad and no cut comes for four seconds, then without one. quality_step.h; on a Mac quality_mac.h, and only at a cut
+ int settings_last_step(), settings_native_step(), settings_size(bool, int, int*, int*); double settings_dots(int); bool settings_mac_rules(), settings_can_step();
+@@ -132,12 +149,21 @@
+     if (!go) return; int o0, o1; const int d0 = settings_size(true, step, &o0, nullptr), d1 = settings_size(true, Q.want, &o1, nullptr);
+     fprintf(stderr, "[quality] the graphics card needs %s%.1f ms a picture (%.0f fps): %d x %d instead of %d x %d (step %d of %d) from the next cut on\n", go < 0 ? "only " : "", ms, fps, o1 * 512, d1 * 448, o0 * 512, d0 * 448, Q.want, limit);
+ }
++#endif
+ int host_core(); void gpu_hitch_tick() {
+     quality_tick();
++#ifdef __ANDROID__
++    {   // the longest of the three that work at a picture: the game without its waits, the 3D, the drawing without what it waits for at the screen
++        extern void android_hint_frame(int64_t); extern u64 g_dt_wait_ns, g_dt_busy_ns; static u64 t0 = 0, w0 = 0, q0 = 0, v0 = 0, g0 = 0, b0 = 0; static double p0 = 0; const u64 t = (u64)(prof_ms() * 1e6);
++        const double p = g_gpu_t_present >= p0 ? g_gpu_t_present - p0 : g_gpu_t_present; const int64_t all = (int64_t)(t - t0), rest = (int64_t)(g_wait_ns - w0) + (int64_t)(g_dt_wait_ns - q0) + (int64_t)(g_vt_wait_ns - v0);
++        const int64_t work = std::max(std::max(all - rest, (int64_t)(g_draw_ns - g0)), (int64_t)(g_dt_busy_ns - b0) - (int64_t)(p * 1e6)); if (t0 && all < 200000000) android_hint_frame(work);
++        t0 = t; w0 = g_wait_ns; q0 = g_dt_wait_ns; v0 = g_vt_wait_ns; g0 = g_draw_ns; b0 = g_dt_busy_ns; p0 = g_gpu_t_present;
++    }
++#endif
+     static double last = -1, e0 = 0, r0 = 0, x0 = 0, p0 = 0; static u64 n0 = 0, b0 = 0, d0 = 0, w0 = 0, g0 = 0, v0 = 0, q0 = 0, i0 = 0, z0 = 0; static int lines = 0;
+     const double now = prof_ms();
+     auto d = [](double a, double b) { return a >= b ? a - b : a; };
+-    if (last > 0 && now - last > 30 && now - last < 3000 && lines < (guest_w(0x857fe8) ? 1200 : 200)) {
++    if (last > 0 && now - last > (kernel_vblank_count() - v0 == 2 ? 36 : 30) && now - last < 3000 && lines < (guest_w(0x857fe8) ? 2600 : 400)) {
+         lines++;
+         fprintf(stderr, "[hitch] frame %llu: %.0f ms (flush %.1f, read-back %.1f, textures %.1f ms / %llu / %.1f MB, present %.1f, disc reads %llu in %.1f ms, idle %.1f, 3D %.1f, window %.1f, pads %.1f, vblanks %llu of %d, steps %d, %s%s)\n", (unsigned long long)g_gs_frame, now - last,
+                 d(s_t_exec, e0), d(s_t_read, r0), d(s_t_tex, x0), (unsigned long long)(s_n_tex >= n0 ? s_n_tex - n0 : s_n_tex), (s_tex_bytes_sent - b0) / 1048576.0, d(g_gpu_t_present, p0), (unsigned long long)(g_disc_reads - d0), (g_iso_ns - z0) / 1e6,
+--- a/runtime/src/host_mem.cpp
++++ b/runtime/src/host_mem.cpp
+@@ -53,7 +53,8 @@
+ #endif
+ #endif
+ 
+-#if defined(__APPLE__)
++#if defined(__APPLE__) || defined(__ANDROID__)
++// (Android: one megabyte)
+ // A thread of one's own gets a stack of half a megabyte on a Mac, a sixteenth of what it has elsewhere: every thread of this program goes through here
+ #include <dlfcn.h>
+ #include <pthread.h>
+--- a/runtime/src/pad_icons.cpp
++++ b/runtime/src/pad_icons.cpp
+@@ -30,14 +30,16 @@
+     static Pic t[2][IC_COUNT]; static std::once_flag once; std::call_once(once, [] { for (int s = 0; s < 2; s++) { const short* p = s ? kIconsX : kIcons; for (int i = 0; i < IC_COUNT; i++) { t[s][i] = {p + 1, p[0] / 1000.f}; int n = p[1]; p += 2; while (n--) p += 1 + 2 * p[0]; } } });
+     return t[xbox][ic >= 0 && ic < IC_COUNT ? ic : 0];
+ }
+-float pad_pic_width(int set, int ic, float h) { return of(set == PIC_XBOX, ic).w * h; }
++static float touch_width(int ic);
++float pad_pic_width(int set, int ic, float h) { if (set == PIC_TOUCH) if (const float w = touch_width(ic); w > 0) return w * h; return of(set == PIC_XBOX, ic).w * h; }
+ static float area(const short* p, int n) { float a = 0; for (int i = 0; i < n; i++) { const short *u = p + 2 * i, *v = p + 2 * ((i + 1) % n); a += (float)u[0] * v[1] - (float)v[0] * u[1]; } return a; }
+ static void draw(UiMask& m, const Pic& q, float x, float y, float h, float ax, float ay, bool whole) {
+     const short* p = q.p; int n = *p++; float top = 0; { const short* r = p; for (int i = 0; i < n; i++) { const float a = area(r + 1, r[0]); if (std::fabs(a) > std::fabs(top)) top = a; r += 1 + 2 * r[0]; } }
+     std::vector<float> v; while (n--) { const int k = *p++; if (!whole || area(p, k) * top > 0) { v.resize(2 * k); for (int i = 0; i < k; i++) { v[2 * i] = (x + p[2 * i] * h / 1000) * ax; v[2 * i + 1] = (y + p[2 * i + 1] * h / 1000) * ay; } m.poly(v); } p += 2 * k; }
+ }
+ 
+-void pad_pic_of(UiMask& m, int set, int ic, float x, float y, float h) { draw(m, of(set == PIC_XBOX, ic), x, y, h, 1, 1, false); }
++static bool touch_pic(UiMask& m, int ic, float x, float y, float h, float ax, float ay, bool whole); static float touch_width(int ic);
++void pad_pic_of(UiMask& m, int set, int ic, float x, float y, float h) { if (set == PIC_TOUCH && touch_pic(m, ic, x, y, h, 1, 1, false)) return; draw(m, of(set == PIC_XBOX, ic), x, y, h, 1, 1, false); }
+ 
+ // ---- keys
+ std::string pad_key_label(int key) { return key_label_of(key); }
+@@ -72,6 +74,16 @@
+     }
+     const float em = H * letters(l), cap = ui_cap(em, FONT_HEAVY); ui_outline(m, l, em, x + (W - ui_text_width(l, em, FONT_HEAVY)) / 2, y + (H + cap) / 2, ax, ay, FONT_HEAVY, true);
+ }
++// The buttons on the glass: bases and home plate for the four, rounded caps with their name for the others; sticks and the cross pad look as on a controller
++static const char* touch_name(int ic) { switch (ic) { case IC_CIRCLE: return "1"; case IC_TRIANGLE: return "2"; case IC_SQUARE: return "3"; case IC_CROSS: return "H"; case IC_L1: return "L1"; case IC_R1: return "R1"; case IC_L2: return "L2"; case IC_R2: return "R2"; case IC_L3: return "L3"; case IC_R3: return "BUNT"; case IC_OPTIONS: return "START"; case IC_CREATE: return "SELECT"; default: return nullptr; } }
++static float touch_width(int ic) { const char* n = touch_name(ic); return !n ? 0 : !n[1] ? 1.f : std::max(1.f, ui_text_width(n, .52f, FONT_HEAVY) + .36f); }
++static bool touch_pic(UiMask& m, int ic, float x, float y, float h, float ax, float ay, bool whole) {
++    const char* const n = touch_name(ic); if (!n) return false; const float w = touch_width(ic) * h, cx = x + w / 2; float em = h * .52f, base = y + h / 2;
++    if (ic == IC_CROSS) { put(m, {x + w * .08f, y + h * .10f, x + w * .92f, y + h * .10f, x + w * .92f, y + h * .56f, cx, y + h * .97f, x + w * .08f, y + h * .56f}, ax, ay, 1); base = y + h * .42f; }
++    else if (!n[1]) { put(m, {cx, y, x + w, y + h / 2, cx, y + h, x, y + h / 2}, ax, ay, 1); em = h * .50f; }
++    else { const float b = h * .12f; put(m, rounded(x, y + b, w, h - 2 * b, h * .24f, h * .24f), ax, ay, 1); }
++    if (!whole) ui_outline(m, n, em, cx - ui_text_width(n, em, FONT_HEAVY) / 2, base + ui_cap(em, FONT_HEAVY) / 2, ax, ay, FONT_HEAVY, true); return true;
++}
+ static int bound(int bind) { std::lock_guard<std::mutex> lk(s_mx); return s_have ? s_keys[bind] : g_settings.key[bind]; }
+ static bool taken(int key) { for (int i = 0; i < BIND_COUNT; i++) if (bound(i) == key) return true; return false; }
+ static int bind_of(int ic) { static const signed char t[IC_COUNT] = {BIND_CROSS, BIND_CIRCLE, BIND_SQUARE, BIND_TRIANGLE, BIND_L1, BIND_R1, -1, -1, BIND_START, BIND_SELECT, BIND_L2, BIND_R2, BIND_L3, BIND_R3, BIND_UP, BIND_DOWN, BIND_LEFT, BIND_RIGHT, -1, -1, BIND_RS_UP, BIND_RS_DOWN, BIND_RS_LEFT, BIND_RS_RIGHT, BIND_LS_UP, BIND_LS_DOWN, BIND_LS_LEFT, BIND_LS_RIGHT, -1}; return ic >= 0 && ic < IC_COUNT ? t[ic] : -1; }
+@@ -86,10 +98,11 @@
+ }
+ static const float GAP = .10f;
+ float pad_pic_aspect(int ic) {
++    if (s_pics == PIC_TOUCH) if (const float w = touch_width(ic); w > 0) return w;
+     if (s_pics != PIC_KEYS) return of(s_pics == PIC_XBOX, ic).w; int k[4]; const int n = group(ic, k); if (n == 4) return (3 + 2 * GAP) / (2 + GAP); if (n == 2) return 2 + GAP; return pad_key_aspect(pad_key_label(pad_key_of(ic)));
+ }
+ void pad_pic(UiMask& m, int ic, float x, float y, float w, float h, float ax, float ay, bool whole) {
+-    const float as = pad_pic_aspect(ic), H = std::min(h, w / as), W = H * as; x += (w - W) / 2; y += (h - H) / 2; if (s_pics != PIC_KEYS) { draw(m, of(s_pics == PIC_XBOX, ic), x, y, H, ax, ay, whole); return; }
++    const float as = pad_pic_aspect(ic), H = std::min(h, w / as), W = H * as; x += (w - W) / 2; y += (h - H) / 2; if (s_pics == PIC_TOUCH && touch_pic(m, ic, x, y, H, ax, ay, whole)) return; if (s_pics != PIC_KEYS) { draw(m, of(s_pics == PIC_XBOX, ic), x, y, H, ax, ay, whole); return; }
+     int k[4]; const int n = group(ic, k); if (!n) { pad_key_cap(m, pad_key_label(pad_key_of(ic)), x, y, W, H, ax, ay, whole); return; }
+     const float s = n == 4 ? H / (2 + GAP) : H, d = s * (1 + GAP); auto name = [&](int i) { std::string l = pad_key_label(k[i]); return l.rfind("Num ", 0) == 0 ? l.substr(4) : l; }; for (int i = 0; i < n; i++) pad_key_cap(m, name(i), n == 4 ? (i ? x + (i - 1) * d : x + d) : x + i * d, n == 4 && i ? y + d : y, s, s, ax, ay, whole);
+ }
+@@ -119,7 +132,7 @@
+ static const char* pad_picture(uint64_t h) { return h == 0x84dfd4392ffa873a ? "gpad" : h == 0x018bbe9d28997a38 ? "gpdx" : h == 0xecdcee32ef3f6230 ? "gpco" : h == 0xa1cf662325f6ad47 ? "gpa2" : nullptr; }
+ std::string pad_pic_file(uint64_t hash, const std::string& file) {
+     const char* n = s_pics == PIC_PS ? nullptr : pad_picture(hash); if (!n) return file; const size_t c = file.rfind("/replace/"); if (c == std::string::npos) return file;
+-    const std::string f = file.substr(0, c) + "/buttons/" + (s_pics == PIC_XBOX ? "xbox_" : "keys_") + n + ".png"; if (FILE* q = std::fopen(f.c_str(), "rb")) { std::fclose(q); return f; } return file;
++    const std::string f = file.substr(0, c) + "/buttons/" + (s_pics == PIC_XBOX ? "xbox_" : s_pics == PIC_TOUCH ? "touch_" : "keys_") + n + ".png"; if (FILE* q = std::fopen(f.c_str(), "rb")) { std::fclose(q); return f; } return file;
+ }
+ const std::vector<uint64_t>& pad_pic_textures() { static const std::vector<uint64_t> v = [] { std::vector<uint64_t> o; for (const Spot& s : spots()) if (std::find(o.begin(), o.end(), s.hash) == o.end()) o.push_back(s.hash); for (uint64_t h : {0x84dfd4392ffa873aull, 0x018bbe9d28997a38ull, 0xecdcee32ef3f6230ull, 0xa1cf662325f6ad47ull}) o.push_back(h); return o; }(); return v; }
+ bool pad_pic_patch(uint64_t hash, std::vector<uint32_t>& px, int w, int h) {
+--- a/runtime/src/pad_icons.h
++++ b/runtime/src/pad_icons.h
+@@ -4,7 +4,7 @@
+ #include "icons.inc"
+ #include "ui.h"
+ #include <atomic>
+-enum { PIC_PS, PIC_XBOX, PIC_KEYS };
++enum { PIC_PS, PIC_XBOX, PIC_KEYS, PIC_TOUCH };      // PIC_TOUCH: the buttons on a phone's screen
+ int pad_pics();                                      // whose are shown now
+ unsigned pad_pics_serial();                          // goes up whenever a picture looks different from now on
+ void pad_pics_tick(bool pad_used, int kind, bool menus);      // window's thread, at every look for events: a controller was used last, whose it is (PIC_PS, PIC_XBOX), one of the game's menus is open
+--- a/runtime/src/pad_time.cpp
++++ b/runtime/src/pad_time.cpp
+@@ -147,11 +147,23 @@
+ }
+ #endif
+ static u8 from_axis(int v) { return (u8)((v + 32768) >> 8); }
++#ifdef __ANDROID__
++// A phone hands the sticks over raw. Nothing in the middle, then from zero on (no jump), slower near the middle and all of it at the edge: stick_sensitivity, 50 is a straight line
++void pad_stick_curve(int& x, int& y) {
++    const float fx = x / 32767.f, fy = y / 32767.f, m = std::sqrt(fx * fx + fy * fy); if (m < .10f) { x = y = 0; return; }
++    const float n = std::min(1.f, (m - .10f) / .86f), k = std::pow(n, std::pow(2.f, (50 - g_settings.stick_sens) / 25.f)) / m; x = (int)(std::clamp(fx * k, -1.f, 1.f) * 32767); y = (int)(std::clamp(fy * k, -1.f, 1.f) * 32767);
++}
++#endif
+ static PadSnap read_pad(SDL_GameController* c) {                      // (s_dev_mx is held)
+     PadSnap s; s.t = host_time_ns(); if (!c) return s;
+     for (int i = 0; i < BIND_PADS; i++) { const int b = g_settings.pad[i]; const bool on = b >= 100 ? SDL_GameControllerGetAxis(c, b == 100 ? SDL_CONTROLLER_AXIS_TRIGGERLEFT : SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000 : b >= 0 && b < SDL_CONTROLLER_BUTTON_MAX && SDL_GameControllerGetButton(c, (SDL_GameControllerButton)b); if (on) s.buttons |= kBit[i]; }
+     static const SDL_GameControllerAxis ax[4] = {SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY};
+-    for (int k = 0; k < 4; k += 2) { const u8 x = from_axis(SDL_GameControllerGetAxis(c, ax[k])), y = from_axis(SDL_GameControllerGetAxis(c, ax[k + 1])); const int dz = k ? 0x18 : 0x20; if (std::abs(x - 128) > dz || std::abs(y - 128) > dz) { s.stick[k] = x; s.stick[k + 1] = y; } }
++#ifdef __ANDROID__
++    for (int k = 0; k < 4; k += 2) { int sx = SDL_GameControllerGetAxis(c, ax[k]), sy = SDL_GameControllerGetAxis(c, ax[k + 1]); pad_stick_curve(sx, sy); const u8 x = from_axis(sx), y = from_axis(sy); const int dz = 3;
++#else
++    for (int k = 0; k < 4; k += 2) { const u8 x = from_axis(SDL_GameControllerGetAxis(c, ax[k])), y = from_axis(SDL_GameControllerGetAxis(c, ax[k + 1])); const int dz = k ? 0x18 : 0x20;
++#endif
++        if (std::abs(x - 128) > dz || std::abs(y - 128) > dz) { s.stick[k] = x; s.stick[k + 1] = y; } }
+     return s;
+ }
+ // The settings in the middle of a game: START together with the touchpad (PlayStation controllers), START together with right on the cross pad (all others). START alone waits 80 ms for the second button,
+@@ -170,7 +182,12 @@
+     s.buttons = (u16)((s.buttons & ~PAD_START) | (start ? PAD_START : 0)); return s;
+ }
+ static std::atomic<int> s_raw[2][4]; static void raw_sticks(int p) {      // (s_dev_mx is held) both sticks without the dead zone, for the reticle of the zone hitting
+-    static const SDL_GameControllerAxis ax[4] = {SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY}; for (int i = 0; i < 4; i++) s_raw[p][i] = SDL_GameControllerGetAxis(s_dev[p], ax[i]);
++    static const SDL_GameControllerAxis ax[4] = {SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY}; 
++#ifdef __ANDROID__
++    for (int i = 0; i < 4; i += 2) { int x = SDL_GameControllerGetAxis(s_dev[p], ax[i]), y = SDL_GameControllerGetAxis(s_dev[p], ax[i + 1]); pad_stick_curve(x, y); s_raw[p][i] = x; s_raw[p][i + 1] = y; }
++#else
++    for (int i = 0; i < 4; i++) s_raw[p][i] = SDL_GameControllerGetAxis(s_dev[p], ax[i]);
++#endif
+ }
+ bool pad_raw_stick(int port, int right, float& x, float& y) { x = y = 0; if (!s_dev[port & 1]) return false; x = std::max(-1.f, s_raw[port & 1][right ? 2 : 0] / 32767.f); y = std::max(-1.f, s_raw[port & 1][right ? 3 : 1] / 32767.f); return true; }
+ static PadSnap keys_to_snap(bool (*held)(int)) {
+@@ -210,7 +227,13 @@
+ #if defined(_WIN32)
+         if (s_front) { pad_source(0, 1, keys_to_snap(key_win)); any = true; } else pad_source(0, 1, PadSnap());
+ #endif
+-        s_samples++; SDL_Delay(any ? 1 : 20);
++        s_samples++; 
++#ifdef __ANDROID__
++        SDL_Delay(any ? 4 : 20);      // (a phone's controller says something every 4 to 8 ms)
++#else
++        SDL_Delay(any ? 1 : 20);
++#endif
++
+     }
+ }
+ void pad_devices(SDL_GameController* a, SDL_GameController* b, bool front) {      // window's thread, whenever it looks for events: who plays with what; nullptr before a controller is closed
+--- a/runtime/src/paths.cpp
++++ b/runtime/src/paths.cpp
+@@ -76,6 +76,9 @@
+     return true;
+ }
+ static std::string program_dir(const char* argv0) {
++#ifdef __ANDROID__
++    if (const char* p = std::getenv("MVP_PROGRAM")) return p;                            // what came with the app, unpacked by it (android.cpp)
++#endif
+ #ifdef MVP_SDL
+     if (char* b = SDL_GetBasePath()) { std::string s = b; SDL_free(b); return s; }
+ #endif
+@@ -134,7 +137,7 @@
+ #endif
+         }
+     }
+-#if defined(__linux__) && !defined(__ANDROID__)
++#if defined(__linux__)      // (Android, too)
+     bundled = true;                                                                      // the log goes into logs/: nobody sees what a program started by Steam or the desktop prints
+ #endif
+     fs::create_directories(dir, ec);
+@@ -157,6 +160,9 @@
+ #ifdef _WIN32
+     else if (!GetConsoleWindow() && !std::getenv("MVP_STDERR")) { MoveFileExW(L"mvp07-2.log", L"mvp07-3.log", MOVEFILE_REPLACE_EXISTING); MoveFileExW(L"mvp07-1.log", L"mvp07-2.log", MOVEFILE_REPLACE_EXISTING); MoveFileExW(L"mvp07.log", L"mvp07-1.log", MOVEFILE_REPLACE_EXISTING); std::freopen("mvp07.log", "w", stderr); s_log_file = "mvp07.log"; }   // the last three are kept; a GUI program: the log goes to a file
+ #endif
++#ifdef MVP_ANDROID_VERSION
++    std::fprintf(stderr, "MVP 27 for Android, %s\n", MVP_ANDROID_VERSION);
++#endif
+     std::fprintf(stderr, "game folder: %s\n", fs::current_path(ec).string().c_str());
+ }
+ 
+@@ -187,7 +193,10 @@
+ extern char** environ;
+ #endif
+ bool program_again(const std::vector<std::string>& args, const std::vector<std::pair<std::string, std::string>>& env) {
+-#ifdef _WIN32
++#ifdef __ANDROID__
++    extern bool android_again(const std::vector<std::string>&, const std::vector<std::pair<std::string, std::string>>&); extern void host_end(const char*);
++    if (!android_again(args, env)) return false; host_end("started again");
++#elif defined(_WIN32)
+     auto wide = [](const std::string& s) { const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0); std::wstring w(n > 0 ? n - 1 : 0, L'\0'); if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n); return w; };
+     std::wstring me(32768, L'\0'); const DWORD n = GetModuleFileNameW(nullptr, &me[0], (DWORD)me.size()); if (!n || n >= me.size()) return false; me.resize(n);
+     std::wstring line = L"\"" + me + L"\""; for (const std::string& a : args) line += L" \"" + wide(a) + L"\"";
+--- a/runtime/src/report_bug.cpp
++++ b/runtime/src/report_bug.cpp
+@@ -15,6 +15,8 @@
+ #include <vector>
+ #if defined(_WIN32)
+ #include <windows.h>
++#elif defined(__ANDROID__)
++#include <sys/system_properties.h>
+ #elif !defined(__APPLE__)
+ #include <sys/utsname.h>
+ #endif
+@@ -27,6 +29,8 @@
+     if (!f || f(&v)) return "Windows"; return (v.dwMajorVersion < 10 ? "Windows " + std::to_string(v.dwMajorVersion) + "." + std::to_string(v.dwMinorVersion) : v.dwBuildNumber >= 22000 ? std::string("Windows 11") : std::string("Windows 10")) + ", build " + std::to_string(v.dwBuildNumber);
+ #elif defined(__APPLE__)
+     return "macOS";
++#elif defined(__ANDROID__)
++    char v[PROP_VALUE_MAX] = "", m[PROP_VALUE_MAX] = ""; __system_property_get("ro.build.version.release", v); __system_property_get("ro.product.model", m); return std::string("Android ") + v + ", " + m;
+ #else
+     utsname u; std::string s = uname(&u) ? "Linux" : std::string(u.sysname) + " " + u.release;
+     if (FILE* f = std::fopen("/etc/os-release", "r")) { char l[300]; while (std::fgets(l, sizeof l, f)) if (!std::strncmp(l, "PRETTY_NAME=", 12)) { std::string n = l + 12; n.erase(std::remove_if(n.begin(), n.end(), [](char c) { return c == '"' || c == '\n'; }), n.end()); s = n + ", " + s; } std::fclose(f); }
+@@ -44,13 +48,21 @@
+     const ModIsoInfo m = modiso_state(); std::string card = g_card; if (const size_t p = card.find("/PCIe"); p != std::string::npos) card.resize(p);      // ("NVIDIA GeForce RTX 4080/PCIe/SSE2")
+     std::string b = "### What happened?\n\n\n### What were you doing?\n\n\n---\n"; auto line = [&](const char* k, const std::string& v) { b += std::string("**") + k + ":** " + (v.empty() ? "unknown" : v) + "  \n"; };
+     line("Version", game_version()); line("System", system_name()); line("Graphics Card", card); line("Broadcast Look", g_settings.scorebug ? "Classic Presentation" : "Modern"); line("Mod", !g_settings.mod_iso || !m.installed ? "none" : report_without_names(m.name));
+-    b += "\nThe folder with the log has opened next to this page. Drag the log file in here:\n"; return "https://github.com/elripalda/MVP27Baseball-Recomp/issues/new?title=" + escaped("Bug: ") + "&body=" + escaped(b);
++#ifdef __ANDROID__
++    b += "\nThe log: close the game and open it once more. Then add the file MVP27-log.txt from your Downloads here:\n";
++#else
++    b += "\nThe folder with the log has opened next to this page. Drag the log file in here:\n";
++#endif
++    return "https://github.com/elripalda/MVP27Baseball-Recomp/issues/new?title=" + escaped("Bug: ") + "&body=" + escaped(b);
+ }
+ static bool copy_log(const fs::path& from, const fs::path& to) {
+     FILE* f = fopen(from.string().c_str(), "rb"); if (!f) return false; std::string s; char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); if (s.size() > 20u << 20) s = s.substr(0, 2u << 20) + "\n...\n" + s.substr(s.size() - (18u << 20));      // (GitHub takes files up to 25 MB)
+     s = report_without_names(std::move(s)); FILE* o = fopen(to.string().c_str(), "wb"); if (!o) return false; const bool ok = fwrite(s.data(), 1, s.size(), o) == s.size(); return fclose(o) == 0 && ok;
+ }
+ bool report_bug(std::string& folder) {
++#ifdef __ANDROID__
++    folder.clear(); return SDL_OpenURL(report_link().c_str()) == 0;      // (SetupActivity puts the log into Downloads at the next start)
++#endif
+     std::error_code ec; const time_t t = time(nullptr); char when[40]; strftime(when, sizeof when, "%Y-%m-%d %H.%M.%S", localtime(&t)); const fs::path dir = fs::path("Bug Reports") / when; fs::create_directories(dir, ec); fflush(stderr);
+     // this run's log and the one before it: after a crash that is the one that counts
+     const fs::path now = log_file(); int n = 0; if (!now.empty()) { n += copy_log(now, dir / "log.txt"); const fs::path old = now.parent_path() / (now.stem().string() + "-1" + now.extension().string()); if (fs::exists(old, ec)) n += copy_log(old, dir / "log of the time before.txt"); }
+--- a/runtime/src/sb_ui.inc
++++ b/runtime/src/sb_ui.inc
+@@ -47,10 +47,11 @@
+ static void motes(float a, float x0, float x1, float y1) {                  // what floats in the sun
+     if (!sb_have(SB_DUST)) return; const double t = sb_ms() / 1000; for (int i = 0; i < 26; i++) { auto R = [&](float k) { const float s = std::sin(i * k + 1.7f) * 43758.5453f; return s - std::floor(s); }; const float T = 14 + 16 * R(3.1f), p = (float)std::fmod(t / T + R(7.7f), 1.0), z = 3 + 8 * R(5.3f) * R(5.3f), x = x0 + (x1 - x0) * (R(1.3f) + .06f * std::sin((float)t * .4f + i) + .1f * p), y = y1 * (1.05f - 1.15f * p); sb_part(SB_DUST, OX + x * S, OY + y * S, z * S, z * S, 0, 0, 1, 1, a * .42f * std::sin(p * 3.14159f) * (.4f + .6f * R(9.1f))); }
+ }
+-static void rail(float x, float y, float a) { if (!sb_pic(SB_RAIL, x, y, a)) box(x, y, 140, 854, with_alpha(rgba(224, 218, 201), a)); sb_pic(SB_HELM, x - 28, y + 28, a, 1, s_gear.th == 0 ? 1e-6f : s_gear.th, x + 50, y + 30); }
++static void rail(float x, float y, float a) { const float edge = S > 0 ? OX / S : 0; x -= edge; if (!sb_pic(SB_RAIL, x, y, a)) box(x, y, 140, 854, with_alpha(rgba(224, 218, 201), a)); const float in = edge > 20 ? 34.f : 0.f; sb_pic(SB_HELM, x - 28 + in, y + 28, a, 1, s_gear.th == 0 ? 1e-6f : s_gear.th, x + 50 + in, y + 30); }
+ static void sb_cover(int i, float a, float z, float dx, float dy, float ax = 960, float ay = 540) {      // over the whole window, whatever its shape
++    if (i == SB_ART && s_dw * 9 > s_dh * 16 + 200) ay = 30;      // (a wide screen shows less of its height: his cap has to be there)
+     const float K = std::max(s_dw / 1920.f, s_dh / 1080.f) * z, X = OX + ax * S, Y = OY + ay * S; if (!sb_have(i)) { s_ui.rect(0, 0, (float)s_dw, (float)s_dh, with_alpha(i == SB_FIELD ? rgba(138, 74, 42) : rgba(10, 12, 14), a)); return; }
+-    sb_part(i, std::min(0.f, X - ax * K + dx * S), std::min(0.f, Y - ay * K + dy * S), 1920 * K, 1080 * K, 0, 0, 1, 1, a);
++    sb_part(i, std::min(0.f, std::max(s_dw - 1920 * K, X - ax * K + dx * S)), std::min(0.f, std::max(s_dh - 1080 * K, Y - ay * K + dy * S)), 1920 * K, 1080 * K, 0, 0, 1, 1, a);
+ }
+ static void sb_spin(float x, float y, float w, float a) {                   // something is being loaded: a ring of chalk that turns (scorebook.inc, sb_spinner)
+     const float T = (float)(sb_ms() / 1000), cx = x + w / 2, cy = y + w / 2, r = w * .42f; const bool d = sb_have(SB_DUST); { extern std::atomic<int> g_title_ring; g_title_ring = (int)(std::fmod(sb_ms(), 3600000)) | 1; }
+@@ -62,7 +63,7 @@
+     const float T = (float)(sb_ms() / 1000), all = a; static float there = -1; static double t0 = 0; const bool have = sb_have(SB_ART) & sb_have(SB_WALL) & sb_have(SB_RAIL) & sb_have(SB_HELM);
+     if (there < 0) there = have ? 1.f : 0.f; else if (have) there = std::min(1.f, there + (float)std::min(100., sb_ms() - t0) / 220); t0 = sb_ms(); a = all * there;      // (pictures that are still being read come in together: until then the logo stands alone)
+     if (a > 0) { sb_cover(SB_ART, a, 1.03f + .022f * std::sin(T * .13f), 9 * std::sin(T * .17f), 0, 1360, 420); if (sb_have(SB_GLOW)) sb_part(SB_GLOW, OX + (1000 + 420 * std::sin(T * .09f)) * S, OY + (-700 + 120 * std::cos(T * .07f)) * S, 1500 * S, 1400 * S, 0, 0, 1, 1, a * .22f); motes(a * .8f, 160, 1920, 1000);
+-    sb_pic(SB_WALL, 0, 0, a); rail(0, 85, a); } a = all; if (!sb_pic(SB_LOGO, 198, 346 + 2.5f * std::sin(T * .8f), a, 1.0001f)) draw_logo(198, 346, 203, a); type(960, 1027.8f, COPYRIGHT, 23.5f, with_alpha(rgba(217, 211, 197), a), FONT_SEMI, 1, .52f); type(960, 992, s_div_mod() ? "2027 Mod provided by @ElChibo  |  MVP 27 College Baseball created by @ElRipalda" : "MVP 27 College Baseball created by @ElRipalda", 23.5f, with_alpha(D_GOLD, a), FONT_BOLD, 1, .52f); if (spin > 0) sb_spin(1726, 876, 120, a * spin);
++    sb_pic(SB_WALL, S > 0 ? -OX / S : 0, 0, a); rail(0, 85, a); } a = all; if (!sb_pic(SB_LOGO, 198, 346 + 2.5f * std::sin(T * .8f), a, 1.0001f)) draw_logo(198, 346, 203, a); type(960, 1027.8f, COPYRIGHT, 23.5f, with_alpha(rgba(217, 211, 197), a), FONT_SEMI, 1, .52f); type(960, 992, s_div_mod() ? "2027 Mod provided by @ElChibo  |  MVP 27 College Baseball created by @ElRipalda" : "MVP 27 College Baseball created by @ElRipalda", 23.5f, with_alpha(D_GOLD, a), FONT_BOLD, 1, .52f); if (spin > 0) sb_spin(1726, 876, 120, a * spin);
+ }
+ static void stage_front(float a, float in, bool art, float dim = 0) {       // the first page: the cover athlete, and a board of clay that comes in from the left
+     const float T = (float)(sb_ms() / 1000); if (art) { sb_cover(SB_ART, a, 1.03f + .022f * std::sin(T * .13f), 9 * std::sin(T * .17f), 0, 1360, 420); if (sb_have(SB_GLOW)) sb_part(SB_GLOW, OX + (1000 + 420 * std::sin(T * .09f)) * S, OY + (-700 + 120 * std::cos(T * .07f)) * S, 1500 * S, 1400 * S, 0, 0, 1, 1, a * .22f); motes(a * .8f, 860, 1920, 1000); }
+--- a/runtime/src/settings.cpp
++++ b/runtime/src/settings.cpp
+@@ -110,7 +110,7 @@
+         {"fps_limit", &s.fps_limit, nullptr, -1, 1000}, {"sim_timing", &s.sim_timing, nullptr, 0, 1},
+         {"draw_thread", nullptr, &s.draw_thread, 0, 1}, {"frameskip", &s.frameskip, nullptr, 0, 4}, {"show_fps", &s.show_fps, nullptr, 0, 2}, {"fps_corner", &s.fps_corner, nullptr, 0, 3}, {"pause_unfocused", nullptr, &s.pause_unfocused, 0, 1},
+         {"bokeh", &s.bokeh, nullptr, 0, 3}, {"strike_zone", &s.zone, nullptr, 0, 100},
+-        {"hit_style", &s.hit_style, nullptr, 0, 1}, {"pci_mode", &s.pci_mode, nullptr, 0, 1}, {"pci_sens", &s.pci_sens, nullptr, 0, 100}, {"pci_sens_x", &s.pci_sens_x, nullptr, 0, 100}, {"pci_sens_y", &s.pci_sens_y, nullptr, 0, 100}, {"pci_dead", &s.pci_dead, nullptr, 0, 40}, {"pci_curve", &s.pci_curve, nullptr, 0, 2}, {"pci_smooth", &s.pci_smooth, nullptr, 0, 100},
++        {"stick_sensitivity", &s.stick_sens, nullptr, 0, 100}, {"hit_style", &s.hit_style, nullptr, 0, 1}, {"pci_mode", &s.pci_mode, nullptr, 0, 1}, {"pci_sens", &s.pci_sens, nullptr, 0, 100}, {"pci_sens_x", &s.pci_sens_x, nullptr, 0, 100}, {"pci_sens_y", &s.pci_sens_y, nullptr, 0, 100}, {"pci_dead", &s.pci_dead, nullptr, 0, 40}, {"pci_curve", &s.pci_curve, nullptr, 0, 2}, {"pci_smooth", &s.pci_smooth, nullptr, 0, 100},
+         {"pci_anchor", &s.pci_anchor, nullptr, 0, 8}, {"pci_anchor_reset", &s.pci_anchor_reset, nullptr, 0, 3}, {"pci_shape_center", &s.pci_shape_c, nullptr, 0, 9}, {"pci_shape_inner", &s.pci_shape_i, nullptr, 0, 12}, {"pci_shape_outer", &s.pci_shape_o, nullptr, 0, 12}, {"pci_center_size", &s.pci_center_size, nullptr, 50, 200}, {"pci_opacity", &s.pci_opacity, nullptr, 0, 100}, {"pci_line", &s.pci_line, nullptr, 50, 200}, {"pci_fade", &s.pci_fade, nullptr, 0, 100},
+         {"pci_color_center", &s.pci_color_c, nullptr, 0, 8}, {"pci_color_inner", &s.pci_color_i, nullptr, 0, 8}, {"pci_color_outer", &s.pci_color_o, nullptr, 0, 8}, {"pci_red", &s.pci_red, nullptr, 0, 255}, {"pci_green", &s.pci_green, nullptr, 0, 255}, {"pci_blue", &s.pci_blue, nullptr, 0, 255},
+         {"pci_test", nullptr, &s.pci_test, 0, 1}, {"background_blur", &s.background_blur, nullptr, 0, 2}, {"rosters", &s.rosters, nullptr, 0, 2}, {"commentary", nullptr, &s.commentary, 0, 1}, {"launcher", nullptr, &s.launcher, 0, 1}, {"intro_movies", nullptr, &s.intro_movies, 0, 1}, {"ai", &s.ai, nullptr, 0, 1}, {"team", &s.team, nullptr, -1, 29}, {"quick_look", &s.quick_look, nullptr, 0, 1}, {"menu_music", nullptr, &s.menu_music, 0, 1}, {"menu_size", &s.menu_size, nullptr, 70, 110}, {"menu_back", &s.menu_back, nullptr, 0, 1}, {"scorebug", &s.scorebug, nullptr, 0, 1}, {"swing_feedback", nullptr, &s.swing_feedback, 0, 1}, {"skip_pitch", &s.skip_pitch, nullptr, 0, 1}, {"pad_feel", &s.pad_feel, nullptr, 0, 2}, {"trigger_feel", nullptr, &s.trigger_feel, 0, 1}, {"light_bar", nullptr, &s.light_bar, 0, 1}, {"ticker", &s.ticker, nullptr, 0, 2}, {"camera_back", &s.camera_back, nullptr, 0, 2}, {"lighting", &s.light, nullptr, 0, 4}, {"round", nullptr, &s.round, 0, 1}, {"weather", &s.weather, nullptr, 0, 4}, {"hour", &s.hour, nullptr, 0, 3}, {"theme", nullptr, &s.theme, 0, 1}, {"theme_volume", &s.theme_volume, nullptr, 0, 100}, {"throwing", &s.throwing, nullptr, 0, 1}, {"button_icons", &s.button_icons, nullptr, 0, 3}, {"control_style", &s.control_style, nullptr, 0, 1}, {"lower_input_delay", nullptr, &s.lower_delay, 0, 1}, {"pitching_camera", &s.pitching_camera, nullptr, 0, 2}, {"batting_camera", &s.batting_camera, nullptr, 0, 2}, {"check_updates", nullptr, &s.check_updates, 0, 1}, {"fight_songs", nullptr, &s.fight_songs, 0, 1}, {"uniforms", &s.uniforms, nullptr, 0, 1}, {"stadiums", &s.stadiums, nullptr, 0, 1}, {"portraits", nullptr, &s.portraits, 0, 1}, {"head_shapes", nullptr, &s.head_shapes, 0, 1}, {"sim_league", &s.sim_league, nullptr, 0, 1},
+@@ -234,7 +234,7 @@
+     case 2: return 16.0 / 10.0;
+     case 3: return 64.0 / 27.0;                     // "21:9" (2560x1080, 3440x1440 is 43:18, close)
+     case 4: return 32.0 / 9.0;
+-    default: return std::max(1.25, std::min(4.0, g_display_aspect));
++    default: { static const double test = [] { int w = 0, h = 0; const char* e = std::getenv("MVP_SHAPE"); return e && std::sscanf(e, "%dx%d", &w, &h) == 2 && h > 0 ? (double)w / h : 0.0; }(); return std::max(1.25, std::min(4.0, test > 0 ? test : g_display_aspect)); }
+     }
+ }
+ int g_out_lines = 1080;                             // the picture's height in the window
+@@ -259,11 +259,16 @@
+         const int n = g_settings.resolution ? L[g_settings.resolution] : std::max(448, g_out_lines);
+         down = std::max(1, std::min(6, (int)std::ceil(n / 448.0 - 0.1))); over = std::max(1, std::min(8, (int)std::ceil(n * 16 / 9.0 / 512.0 - 0.1)));
+     }
+-    if (gpu && (g_settings.aa == 3 || g_settings.aa == 5) && !g_settings.internal_res) {              // supersampling: drawn up to twice as fine, then averaged. As far as the picture can go (4096 x 2688), but every resolution has its own size: a lower one is less work
++#if defined(__ANDROID__) || defined(MVP_TOUCH_TEST)
++    down = std::min(down, 4); over = std::min(over, 5); n_steps = std::max(0, down - 2);      // (what a phone can draw 60 times a second; supersampling is not for it. Between games never the largest: the menus have many layers)
++    { extern bool bc_game_on(); const int by = std::min(n_steps, bc_game_on() || down < 4 ? step : std::max(1, step)); for (int i = 0; i < by; i++) { down--; over = std::max(down + 1, over - 1); } }
++#else
++    if (gpu && (g_settings.aa == 3 || g_settings.aa == 5) && !g_settings.internal_res) {      // supersampling: drawn up to twice as fine, then averaged. As far as the picture can go (4096 x 2688), but every resolution has its own size: a lower one is less work
+         const int n = g_settings.resolution ? L[g_settings.resolution] : std::max(448, g_out_lines); const float by = g_settings.aa == 5 ? 2.5f : n <= 1080 ? 2.f : n <= 1440 ? 1.8f : 1.2f;
+         down = std::max(down, std::min(6, (int)std::ceil(n * by / 448 - .4f))); over = std::max(over, std::min(8, (int)std::ceil(n * by * 16 / 9 / 512 - .5f)));
+     }
+     if (gpu && !g_settings.internal_res) { const int o0 = std::min(over, 3), d0 = std::min(down, 2); int o = over, d = down; while (n_steps < 20 && one_smaller(o, d, o0, d0)) { n_steps++; if (n_steps == step) over = o, down = d; } if (step > n_steps) over = o, down = d; }
++#endif
+     if (!gpu) down = over = std::min(4, down);
+     if (across) *across = over; if (steps) *steps = n_steps;
+     return down;
+--- a/runtime/src/vulkan.cpp
++++ b/runtime/src/vulkan.cpp
+@@ -17,6 +17,7 @@
+ #include <SDL_metal.h>
+ #define VK_USE_PLATFORM_METAL_EXT
+ #endif
++#include <atomic>
+ #include <cstdio>
+ #include <string>
+ #define VK_NO_PROTOTYPES                 // the loader is opened at run time: no Vulkan driver = no Vulkan, not a failed start
+@@ -35,7 +36,7 @@
+     X(vkCmdEndRenderPass) X(vkCmdPipelineBarrier) X(vkCmdPushConstants) X(vkCmdSetScissor) X(vkCmdSetViewport) \
+     X(vkCreateBuffer) X(vkCreateCommandPool) X(vkCreateDescriptorPool) X(vkCreateDescriptorSetLayout) \
+     X(vkCreateDevice) X(vkCreateFence) X(vkCreateFramebuffer) X(vkCreateGraphicsPipelines) X(vkCreateImage) \
+-    X(vkCreateImageView) X(vkCreatePipelineLayout) X(vkCreateRenderPass) X(vkCreateSampler) X(vkCreateSemaphore) \
++    X(vkCreateImageView) X(vkCreatePipelineCache) X(vkGetPipelineCacheData) X(vkCreatePipelineLayout) X(vkCreateRenderPass) X(vkCreateSampler) X(vkCreateSemaphore) \
+     X(vkCreateShaderModule) X(vkCreateSwapchainKHR) X(vkDestroyBuffer) X(vkDestroyFramebuffer) X(vkDestroyImage) \
+     X(vkDestroyImageView) X(vkDestroySampler) X(vkDestroySemaphore) X(vkDestroySwapchainKHR) X(vkDeviceWaitIdle) \
+     X(vkEndCommandBuffer) X(vkEnumerateDeviceExtensionProperties) X(vkEnumeratePhysicalDevices) X(vkFreeMemory) \
+@@ -87,6 +88,7 @@
+ #include "present.h"
+ #include "pace.h"
+ #include "settings.h"
++#include <thread>
+ #include "ee_runtime.h"
+ #include <cstdio>
+ #include <cstring>
+@@ -185,7 +187,8 @@
+     VkMemoryRequirements mr; vkGetBufferMemoryRequirements(V.dev, b, &mr);
+     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+     ai.allocationSize = mr.size;
+-    ai.memoryTypeIndex = mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++    ai.memoryTypeIndex = UINT32_MAX; if (use & VK_BUFFER_USAGE_TRANSFER_DST_BIT) ai.memoryTypeIndex = mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);      // (read by the processor: without its cache that is very slow on a phone)
++    if (ai.memoryTypeIndex == UINT32_MAX) ai.memoryTypeIndex = mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+     VKCHECK(vkAllocateMemory(V.dev, &ai, nullptr, &m));
+     VKCHECK(vkBindBufferMemory(V.dev, b, m, 0));
+     if (map) VKCHECK(vkMapMemory(V.dev, m, 0, VK_WHOLE_SIZE, 0, (void**)map));
+@@ -405,6 +408,7 @@
+     s.chunk_i = 0;
+ }
+ // submit what has been recorded and wait for it (read-backs); recording continues in the same slot
++static u64 s_serial = 1;                                 // the number of the commands that are being recorded: one more with every submission
+ static double s_t_sync = 0, s_t_acq = 0, s_t_fence = 0; static int s_n_sync = 0;
+ static double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+ static void submit_wait() {
+@@ -417,7 +421,7 @@
+     vkResetFences(V.dev, 1, &s.fence);
+     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+     si.commandBufferCount = 1; si.pCommandBuffers = &s.cb;
+-    vkQueueSubmit(V.queue, 1, &si, s.fence);
++    vkQueueSubmit(V.queue, 1, &si, s.fence); s_serial++;
+     vkWaitForFences(V.dev, 1, &s.fence, VK_TRUE, UINT64_MAX);
+     vkResetCommandBuffer(s.cb, 0);
+     reset_slot(s);
+@@ -449,6 +453,22 @@
+     int stencil = 0;               // 0 off, 1 always replace 1, 2 equal 1 keep, 3 equal 1 zero on pass
+     int colors = 1;
+ };
++static VkPipelineCache s_kept = VK_NULL_HANDLE; static std::atomic<int> s_made_pipes{0};
++#ifdef __ANDROID__
++static const char* const KEPT = "graphics_programs_vk.bin";
++static u64 kept_sum(const std::vector<u8>& b) { u64 h = 0xcbf29ce484222325ull; for (u8 c : b) h = (h ^ c) * 0x100000001b3ull; return h; }
++static void kept_open() {                                              // (the driver looks at the head of it itself: another card or driver starts anew. A file that was cut off must not get that far)
++    std::vector<u8> b; if (FILE* f = fopen(KEPT, "rb")) { u64 h[2] = {}; if (fread(h, 8, 2, f) == 2 && h[0] > 0 && h[0] < (64u << 20)) { b.resize((size_t)h[0]); if (fread(b.data(), 1, b.size(), f) != b.size() || kept_sum(b) != h[1]) b.clear(); } fclose(f); }
++    VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO}; ci.initialDataSize = b.size(); ci.pInitialData = b.empty() ? nullptr : b.data();
++    if (vkCreatePipelineCache(V.dev, &ci, nullptr, &s_kept) != VK_SUCCESS) { ci.initialDataSize = 0; ci.pInitialData = nullptr; if (vkCreatePipelineCache(V.dev, &ci, nullptr, &s_kept) != VK_SUCCESS) s_kept = VK_NULL_HANDLE; }
++    fprintf(stderr, "[vulkan] kept graphics programs: %zu bytes\n", b.size());
++}
++static void kept_tick() {                                              // once a picture: five seconds after the last new one they are written down, beside the game
++    static int seen = 0, saved = 0, still = 0; static std::atomic<bool> busy{false}; const int n = s_made_pipes; if (n != seen) { seen = n; still = 0; return; } if (n == saved || ++still < 300 || !s_kept || busy) return; saved = n;
++    size_t z = 0; if (vkGetPipelineCacheData(V.dev, s_kept, &z, nullptr) != VK_SUCCESS || !z) return; std::vector<u8> b(z); if (vkGetPipelineCacheData(V.dev, s_kept, &z, b.data()) != VK_SUCCESS) return; b.resize(z); busy = true;
++    std::thread([b = std::move(b)] { const std::string part = std::string(KEPT) + ".part"; if (FILE* f = fopen(part.c_str(), "wb")) { const u64 h[2] = {b.size(), kept_sum(b)}; const bool ok = fwrite(h, 8, 2, f) == 2 && fwrite(b.data(), 1, b.size(), f) == b.size(); if (fclose(f) == 0 && ok) rename(part.c_str(), KEPT); } busy = false; }).detach();
++}
++#endif
+ static VkPipeline make_pipe(const PipeDesc& d) {
+     VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}, {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
+     st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = d.vs; st[0].pName = "main";
+@@ -498,7 +518,7 @@
+     pi.pRasterizationState = &rs; pi.pMultisampleState = &ms; pi.pDepthStencilState = &ds; pi.pColorBlendState = &cb; pi.pDynamicState = &dy;
+     pi.layout = d.layout; pi.renderPass = d.rp; pi.subpass = 0;
+     VkPipeline p = VK_NULL_HANDLE;
+-    if (vkCreateGraphicsPipelines(V.dev, VK_NULL_HANDLE, 1, &pi, nullptr, &p) != VK_SUCCESS) fprintf(stderr, "[vulkan] pipeline failed\n");
++    if (s_made_pipes++, vkCreateGraphicsPipelines(V.dev, s_kept, 1, &pi, nullptr, &p) != VK_SUCCESS) fprintf(stderr, "[vulkan] pipeline failed\n");
+     return p;
+ }
+ static VkRenderPass make_rp(const VkFormat* fmts, int ncol, VkFormat depth, bool clear, VkImageLayout final_layout) {
+@@ -568,6 +588,7 @@
+ struct GsPC { u32 first, f0, f1, ts, rx, ry, fog; };   // vk/common.glsl
+ static_assert(sizeof(GsPC) == 28, "push constants (vk/common.glsl)");
+ 
++extern u64 g_gs_frame;
+ struct VkBackend : GpuBackend {
+     VkRenderPass rp_target = VK_NULL_HANDLE, rp_down = VK_NULL_HANDLE;
+     VkDescriptorSetLayout dsl_gs0 = VK_NULL_HANDLE, dsl_tex = VK_NULL_HANDLE;
+@@ -739,7 +760,7 @@
+     void prepare_mips(const GpuBatch* batches, size_t nb) {
+         for (size_t i = 0; i < nb; i++) {
+             const GpuState& st = batches[i].st;
+-            if (!st.tme || !st.tex || !((st.hsx > 1 && st.wms < 3 && st.wmt < 3) || gpu_net(st) || (aniso > 1.0f && st.kind == 2 && st.bil && st.wms < 2 && st.wmt < 2)) || st.tex >= texs.size()) continue;
++            if (!st.tme || !st.tex || !((st.hsx > 1 && st.wms < 3 && st.wmt < 3) || gpu_net(st) || (aniso > 1.0f && st.kind == 2 && st.bil && st.wms < 2 && st.wmt < 2)) || st.tex >= texs.size() || st.tex == snap_id || st.tex == acol_id) continue;
+             Img& src = texs[st.tex];
+             if (!src.img || src.levels > 1 || src.w < 32 || src.h < 32) continue;   // (small ones: level 0 only)
+             auto cp = cpu_px.find(st.tex);
+@@ -795,6 +816,51 @@
+         vkCreateSampler(V.dev, &si, nullptr, &s_tex);
+     }
+     uintptr_t target_handle() override { return (uintptr_t)col.img; }
++    // ---- the bloom buffer: a target of its own at native size, drawn with the same pipelines (they want a depth buffer beside it), and the picture at native size as their texture
++    unsigned acol_id = 0, snap_id = 0; Img adepth; VkFramebuffer afb = VK_NULL_HANDLE; int aw = 0, ah = 0;
++    unsigned own_id() { texs.push_back(Img()); return (unsigned)texs.size() - 1; }
++    bool aux_target(const u32* init, int w_, int h_) override {
++        if (!acol_id) acol_id = own_id();
++        if (aw != w_ || ah != h_) {
++            free_img(texs[acol_id]); free_img(adepth); if (afb) { VkFramebuffer f = afb; trash([f] { vkDestroyFramebuffer(V.dev, f, nullptr); }); afb = VK_NULL_HANDLE; } aw = ah = 0;
++            Img c, d; if (!make_img(c, w_, h_, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false; texs[acol_id] = c;
++            if (!make_img(d, w_, h_, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false; adepth = d;
++            VkClearDepthStencilValue dc{0.0f, 0}; VkImageSubresourceRange dr{VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1}; vkCmdClearDepthStencilImage(cmd(), d.img, VK_IMAGE_LAYOUT_GENERAL, &dc, 1, &dr);
++            VkImageView v[2] = {c.view, d.view}; if (!(afb = make_fb(rp_target, v, 2, w_, h_))) return false; aw = w_; ah = h_; rlog("vulkan", "bloom buffer %dx%d", aw, ah);
++        }
++        upload(texs[acol_id], init, 4); return true;
++    }
++    unsigned aux_snapshot() override {
++        if (!snap_id) snap_id = own_id(); Img& s = texs[snap_id];
++        if (s.w != nw || s.h != nh) { free_img(s); Img t; if (!make_img(t, nw, nh, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return 0; texs[snap_id] = t; }
++        flush_uploads(); barrier(); VkImageBlit bl{}; bl.srcSubresource = bl.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; bl.srcOffsets[1] = {w, h, 1}; bl.dstOffsets[1] = {nw, nh, 1};
++        vkCmdBlitImage(cmd(), col.img, VK_IMAGE_LAYOUT_GENERAL, texs[snap_id].img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, scale == 1 && scx == 1 ? VK_FILTER_NEAREST : VK_FILTER_LINEAR); barrier(); return snap_id;
++    }
++    void aux_execute(const float* verts, size_t nverts, const GpuBatch& b) override {
++        if (!afb) return; const VkFramebuffer f = fb; const int sw = w, sh = h, ss = scale, sx = scx; fb = afb; w = aw; h = ah; scale = scx = 1; execute(verts, nverts, &b, 1); fb = f; w = sw; h = sh; scale = ss; scx = sx;
++    }
++    unsigned aux_tex() override { return acol_id; }
++    bool aux_read(std::vector<u32>& out) override {
++        const size_t n = (size_t)aw * ah; u8* rb = n ? readback(n * 4) : nullptr; if (!rb) return false; flush_uploads(); barrier();
++        VkBufferImageCopy r{}; r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; r.imageExtent = {(uint32_t)aw, (uint32_t)ah, 1}; vkCmdCopyImageToBuffer(cmd(), texs[acol_id].img, VK_IMAGE_LAYOUT_GENERAL, V.rb, 1, &r);
++        submit_wait(); out.resize(n); std::memcpy(out.data(), rb, n * 4); return true;
++    }
++    // The picture of the frame before, without waiting for this one's
++    struct Late { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; u8* map = nullptr; size_t size = 0; u64 frame = 0, serial = 0; int w = 0, h = 0; } late[2]; int late_n = 0; Img small;
++    bool read_native_late(std::vector<u32>& c) override {
++        const size_t n = (size_t)nw * nh * 4; Late& now = late[late_n]; Late& old = late[late_n ^ 1];
++        bool ok = old.map && old.frame < g_gs_frame && g_gs_frame - old.frame <= 3 && old.w == nw && old.h == nh && old.serial < s_serial;      // (serial: it has been sent to the card)
++        if (ok) { vkWaitForFences(V.dev, 1, &V.slots[V.cur ^ 1].fence, VK_TRUE, UINT64_MAX); c.resize((size_t)nw * nh); std::memcpy(c.data(), old.map, n); }      // (what this slot sent before is done: next_slot and submit_wait waited)
++        if (now.serial == s_serial && now.map && now.frame == g_gs_frame) return ok;
++        if (now.size < n) { if (now.buf) { const VkBuffer b = now.buf; const VkDeviceMemory m = now.mem; trash([b, m] { vkDestroyBuffer(V.dev, b, nullptr); vkFreeMemory(V.dev, m, nullptr); }); } now = Late(); if (!make_buffer(n, VK_BUFFER_USAGE_TRANSFER_DST_BIT, now.buf, now.mem, &now.map)) { now = Late(); return ok; } now.size = n; }
++        flush_uploads(); barrier(); VkImage src = col.img;
++        if (scale > 1 || scx > 1) {
++            if (small.w != nw || small.h != nh) { free_img(small); if (!make_img(small, nw, nh, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) { now.frame = 0; return ok; } }
++            VkImageBlit bl{}; bl.srcSubresource = bl.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; bl.srcOffsets[1] = {w, h, 1}; bl.dstOffsets[1] = {nw, nh, 1}; vkCmdBlitImage(cmd(), col.img, VK_IMAGE_LAYOUT_GENERAL, small.img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST); barrier(); src = small.img;
++        }
++        VkBufferImageCopy r{}; r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}; r.imageExtent = {(uint32_t)nw, (uint32_t)nh, 1}; vkCmdCopyImageToBuffer(cmd(), src, VK_IMAGE_LAYOUT_GENERAL, now.buf, 1, &r); barrier();
++        now.frame = g_gs_frame; now.serial = s_serial; now.w = nw; now.h = nh; late_n ^= 1; return ok;
++    }
+ 
+     void execute(const float* verts, size_t nverts, const GpuBatch* batches, size_t nb) override {
+         flush_uploads();
+@@ -1037,6 +1103,9 @@
+         di.enabledExtensionCount = (uint32_t)dext.size(); di.ppEnabledExtensionNames = dext.data();
+         VKCHECK(vkCreateDevice(V.phys, &di, nullptr, &V.dev));
+         vkGetDeviceQueue(V.dev, V.qfam, 0, &V.queue);
++#ifdef __ANDROID__
++        kept_open();
++#endif
+         VkCommandPoolCreateInfo ci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+         ci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; ci.queueFamilyIndex = V.qfam;
+         VKCHECK(vkCreateCommandPool(V.dev, &ci, nullptr, &V.cpool));
+@@ -1114,6 +1183,16 @@
+         for (VkSemaphore s : sdone) vkDestroySemaphore(V.dev, s, nullptr);
+         sfb.clear(); sview.clear(); simg.clear(); sdone.clear();
+     }
++#ifdef __ANDROID__
++    // The app was in the background: its window, and the surface with it, is another one now
++    static int SDLCALL app_event(void* me, SDL_Event* e) { if (e->type == SDL_APP_DIDENTERFOREGROUND) *(std::atomic<bool>*)me = true; return 1; }
++    std::atomic<bool> new_surface{false}; bool watched = false;
++    void surface_again() {
++        vkDeviceWaitIdle(V.dev); destroy_swapchain(); if (swap) vkDestroySwapchainKHR(V.dev, swap, nullptr); swap = VK_NULL_HANDLE;
++        static PFN_vkDestroySurfaceKHR gone = (PFN_vkDestroySurfaceKHR)s_gipa(V.inst, "vkDestroySurfaceKHR"); if (gone && V.surface) gone(V.inst, V.surface, nullptr); V.surface = VK_NULL_HANDLE;
++        if (!SDL_Vulkan_CreateSurface(win, V.inst, &V.surface)) fprintf(stderr, "[vulkan] surface again: %s\n", SDL_GetError());
++    }
++#endif
+     bool make_swapchain() {
+         VkSurfaceCapabilitiesKHR caps; vkGetPhysicalDeviceSurfaceCapabilitiesKHR(V.phys, V.surface, &caps);
+         uint32_t nf = 0; vkGetPhysicalDeviceSurfaceFormatsKHR(V.phys, V.surface, &nf, nullptr);
+@@ -1138,7 +1217,10 @@
+         can_capture = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+         si.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (can_capture ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
+         si.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE; si.preTransform = caps.currentTransform;
+-        si.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR; si.presentMode = pm; si.clipped = VK_TRUE; si.oldSwapchain = swap;
++#ifdef __ANDROID__
++        if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) si.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;      // the system turns the picture: a phone's screen stands upright
++#endif
++        si.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR; si.presentMode = pm; si.clipped = VK_TRUE; si.oldSwapchain = swap;
+         {
+             std::string ml; for (VkPresentModeKHR m : pms) ml += std::to_string((int)m) + " ";
+             rlog("vulkan", "swapchain %ux%u, present mode %d (available: %s), vsync %d", ext.width, ext.height, (int)pm, ml.c_str(), (int)vsync);
+@@ -1216,6 +1298,10 @@
+     }
+     void frame(int dw, int dh, const DstRect& dst, const PostParams& pp, const UiBatch& ui) override {
+         if (dw <= 0 || dh <= 0) return;
++#ifdef __ANDROID__
++        if (!watched) { watched = true; SDL_AddEventWatch(app_event, &new_surface); }
++        if (new_surface.exchange(false)) { surface_again(); if (!V.surface) { new_surface = true; return; } want_recreate = true; }
++#endif
+         if (want_recreate || (int)ext.width != dw || (int)ext.height != dh) {
+             vkDeviceWaitIdle(V.dev);
+             want_recreate = false;
+@@ -1306,11 +1392,17 @@
+         si.waitSemaphoreCount = 1; si.pWaitSemaphores = &s.acquired; si.pWaitDstStageMask = &ws;
+         si.commandBufferCount = 1; si.pCommandBuffers = &cb;
+         si.signalSemaphoreCount = 1; si.pSignalSemaphores = &sdone[idx];
+-        vkQueueSubmit(V.queue, 1, &si, s.fence);
++        vkQueueSubmit(V.queue, 1, &si, s.fence); s_serial++;
+         VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+         pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &sdone[idx]; pi.swapchainCount = 1; pi.pSwapchains = &swap; pi.pImageIndices = &idx;
+         VkResult pr = vkQueuePresentKHR(V.queue, &pi);
++#ifdef __ANDROID__
++        kept_tick();
++        if (pr == VK_ERROR_SURFACE_LOST_KHR) new_surface = true;
++        if (pr == VK_ERROR_OUT_OF_DATE_KHR) want_recreate = true;      // (suboptimal: only says that the system turns the picture)
++#else
+         if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) want_recreate = true;
++#endif
+         if (rb) {
+             vkWaitForFences(V.dev, 1, &s.fence, VK_TRUE, UINT64_MAX);
+             cap_w = ext.width; cap_h = ext.height;

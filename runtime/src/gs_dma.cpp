@@ -602,8 +602,13 @@ static void dt_wait() {                             // main thread: until everyt
     for (int n = 0; !dt_idle();) { vt_pause(); if ((++n & 255) == 0) { std::this_thread::yield(); const u64 t = host_time_ns(); if (t - told > 4000000) { told = t; host_sent_messages(); } } }      // (the driver may ask the window something, and that is the main thread's)
     g_dt_wait_ns += host_time_ns() - t0;
 }
+static void thread_first() {      // (a Mac may put a thread that says nothing on its slow cores)
+#if defined(__APPLE__)
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+}
 static void dt_main() {
-    t_on_dt = true; { extern void host_thread_cores(bool); host_thread_cores(true); } { extern void prof_thread(const char*); prof_thread("draw"); }
+    thread_first(); t_on_dt = true; { extern void host_thread_cores(bool); host_thread_cores(true); } { extern void prof_thread(const char*); prof_thread("draw"); }
     for (int idle = 0;;) {
         const u32 t = s_dq_tail.load(std::memory_order_relaxed);
         if (t != s_dq_head.load(std::memory_order_acquire)) { const u64 t0 = host_time_ns(); DtCmd& d = s_dq[t % DT_CAP]; dt_exec(d); d.fn = nullptr; s_dq_tail.store(t + 1, std::memory_order_release); g_dt_busy_ns += host_time_ns() - t0; idle = 0; continue; }
@@ -653,6 +658,8 @@ static u64 s_vo_read = 0; static inline u64 vo_at() { return s_dt ? s_vo_read : 
 static inline void vt_pause() {
 #if defined(__x86_64__)
     __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("yield");
 #endif
 }
 static u8* vo_begin(size_t size) {                                  // room for one record in one piece
@@ -673,7 +680,7 @@ void vt_gif(const u8* data, u32 qwc, int path) {
 static void vt_out_cmd(const GtCmd& c) { vo_put(VO_CMD, 0, &c, sizeof c); }
 static void vt_frame(u64 frame) { extern void gs_frame_begin(u64 frame); if (vt_worker()) vo_put(VO_FRAME, 0, &frame, 8); else gs_frame_begin(frame); }
 static void gt_main() {
-    t_on_gt = true; { extern void host_thread_cores(bool); host_thread_cores(true); } { extern void prof_thread(const char*); prof_thread("3d"); }
+    thread_first(); t_on_gt = true; { extern void host_thread_cores(bool); host_thread_cores(true); } { extern void prof_thread(const char*); prof_thread("3d"); }
     int idle = 0;
     for (;;) {
         u32 t = s_gt_tail.load(std::memory_order_relaxed);
@@ -700,11 +707,7 @@ static void gt_start() {
     if (!s_gt_on && !s_vt) return;
     {   // one more core for the drawing. Not with a presenter that belongs to the main thread
         extern bool frontend_can_lend(); const char* v = std::getenv("MVP_DT"); 
-#if defined(__APPLE__)
-        s_dt = s_vt && v && v[0] == '1' && frontend_can_lend();      // (on a Mac the window's drawing belongs to the main thread)
-#else
-        s_dt = s_vt && (v ? v[0] == '1' : g_settings.draw_thread && std::thread::hardware_concurrency() >= 4) && frontend_can_lend();
-#endif
+        s_dt = s_vt && (v ? v[0] == '1' : g_settings.draw_thread && std::thread::hardware_concurrency() >= 4) && frontend_can_lend();      // (on a Mac, too: see SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH in frontend.cpp)
 
     }
 #ifndef _WIN32

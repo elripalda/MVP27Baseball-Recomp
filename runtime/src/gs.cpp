@@ -1985,6 +1985,7 @@ static u64 s_lit_at = 0; static u32 s_solid_was = 0;                     // how 
 // Before the 3D there are some 30 pieces of the screen's own layer: s_front_at, how much was there when the last one of it came)
 static u64 s_field_at = ~0ull; static u32 s_front_at = 0;
 // The strike zone's corners and the white disc of the pitch come with the 3D picture, but they are signs, not things: the lens (gs_gpu.cpp, background blur) must not take them for a part of what lies behind them. They wait until it has been over the picture
+extern std::atomic<bool> g_lens_on;
 struct LateSign { GpuState st; Vtx v[3]; int nv; }; static std::vector<LateSign> s_signs; static u64 s_signs_at = 0;
 static void signs_out() { if (s_signs.empty()) return; if (s_signs_at == g_gs_frame) for (const LateSign& l : s_signs) gpu_prim(l.st, (const GpuVtx*)l.v, l.nv); s_signs.clear(); }
 static bool sign_waits(const GpuState& st, const Vtx* v, int nv) {      // true: it comes later
@@ -2032,7 +2033,7 @@ static void gpu_submit(DrawState& d, u8 kind, const Vtx* v, int nv, unsigned aux
             extern std::atomic<bool> g_photo; s_fast.on = false; if (extern bool bc_marked(); s_tex_entry->td->hash == 0x085c1469048e80dbull && bc_marked()) return; const float al = 128 * g_settings.zone / 100.f;      // (once the pitch is there our own mark says where, bc_zone.inc)
             if (al <= 0 || g_photo || v[nv - 1].a <= 0) return; Vtx z[3]; std::copy(v, v + nv, z); for (int i = 0; i < nv; i++) { z[i].li = 0; z[i].r = z[i].g = z[i].b = 255; z[i].a = al; } if (!sign_waits(st, z, nv)) gpu_prim(st, (const GpuVtx*)z, nv); return;
         }
-        if (s_tex_entry && s_tex_entry->td && nv <= 3 && s_tex_entry->td->hash == 0xe5af60b543486661ull) { Vtx z[3]; std::copy(v, v + nv, z); for (int i = 0; i < nv; i++) z[i].li = 0; if (sign_waits(st, z, nv)) { s_fast.on = false; return; } }      // (the white disc where the pitch goes)
+        if (s_tex_entry && s_tex_entry->td && nv <= 3 && (s_tex_entry->td->hash == 0xe5af60b543486661ull || s_tex_entry->td->hash == 0x15043bb51591c17dull || (s_tex_entry->td->hash == 0x836dbb58539154a9ull && g_lens_on))) { Vtx z[3]; std::copy(v, v + nv, z); for (int i = 0; i < nv; i++) z[i].li = 0; if (sign_waits(st, z, nv)) { s_fast.on = false; return; } }      // (the white disc where the pitch goes, the yellow cross where a ball came in, the white dot that keeps the ball itself easy to see)
         if (s_tex_entry) ik = s_tex_entry->ink;
         if (ik.mark == 2 && sb_front_on(g_gs_frame + 1)) { s_menu_logo = g_gs_frame + 1; return; }      // (that logo is part of the stage)
         if (ik.mark == 5 && ik.a == 193 && !sb_on(g_gs_frame + 1)) ik = InkTex();      // (a school's bar: painted wood in the menus, the picture itself in a game)
@@ -3691,6 +3692,7 @@ static int gs_replay_pass(const char* file, const char* png) {
     gs_sync(); gpu_flush(); if (s_gpu_on) { std::vector<u32> one; gpu_read(0, 0, 1, 1, one); }
     double ms = (host_time_ns() - t0) / 1e6;
     fprintf(stderr, "replayed %llu primitives in %.1f ms (%d rasterizer threads)\n", (unsigned long long)(s_prims - prims0), ms, s_nthreads);
+    { extern void gpu_hidden_told(); if (s_gpu_on) gpu_hidden_told(); }
     bool ok = gs_screenshot(png);
     dump_buf("_after");
     if (const char* d = std::getenv("MVP_REPLAY_TARGETS")) {       // also dump the 3D target

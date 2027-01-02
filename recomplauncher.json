@@ -73,8 +73,9 @@
   ],
   "saves": [
     "{data}/memcards/",
-    "{data}/jukebox.txt"
+    "{data}/jukebox/"
   ],
+  "android_saves_shared": true,
   "folders": {
     "saves": [
       {
@@ -166,7 +167,7 @@
       "ram": "16 GB",
       "storage": "15 GB free on an SSD"
     },
-    "notes": "Minimum is the Low preset at 720p to 1080p, recommended is High at 1080p to 1440p, both at 60 FPS. These are careful estimates for the first beta."
+    "notes": "Minimum is the Low preset at 720p to 1080p, recommended is High at 1080p to 1440p, both at 60 FPS. These are careful estimates."
   },
   "settings": [
     {

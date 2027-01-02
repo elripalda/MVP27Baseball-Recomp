@@ -245,7 +245,8 @@ def build(defaults):
         },
         "start": {"program": ["MVP27.exe"], "args": ["--game={input:game}", "--play"], "opens": "game"},
         "config": [{"id": "main", "format": "ini", "file": [{"path": "{data}/mvp07.ini"}]}],
-        "saves": ["{data}/memcards/", "{data}/jukebox.txt"],
+        "saves": ["{data}/memcards/", "{data}/jukebox/"],      # always these two in this order, here and in the Android app (RecompSaveDoor in its AndroidManifest.xml): copies go back by their place in the list. The second one was the file jukebox.txt up to 0.25
+        "android_saves_shared": True,
         "folders": {n: [{"path": "{data}/" + p}] for n, p in (("saves", "memcards"), ("backups", "memcards-backup"), ("mods", "mods"), ("soundtrack", "Soundtrack"), ("screenshots", "screenshots"), ("logs", "logs"))},
         "actions": [
             {"id": "soundtrack", "label": "Open Soundtrack Folder", "help": "Put a folder with your own songs in there. They play in the menus.", "open": "soundtrack"},

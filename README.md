@@ -2,27 +2,50 @@
 
 # MVP 27 College Baseball
 
-College baseball on PC: MVP 07 NCAA Baseball, recompiled to run natively on Windows, with **@ElChibo's College Baseball 27** mod built in. 2027 rosters, uniforms and ballparks, all three divisions, new menus, a new TV presentation, and up to 4K.
+College baseball on PC: MVP 07 NCAA Baseball, recompiled to run natively on Windows, Mac, Linux and Android, with **@ElChibo's College Baseball 27** mod built in. 2027 rosters, uniforms and ballparks, all three divisions, new menus, a new TV presentation, and up to 4K.
 
 No emulator and nothing to set up. Bring your own PS2 disc image and play.
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**MVP 27 College Baseball is in public beta.** Expect a few rough edges, and [tell us](#something-broke) when you find one.
+**MVP 27 College Baseball is still in development.** Expect a few rough edges, and [tell us](#something-broke) when you find one.
 
-[How to Play](#how-to-play) · [College Baseball 27](#college-baseball-27-by-elchibo) · [Features](#features) · [Presentation](#two-ways-to-watch) · [Zone Hitting](#zone-hitting-beta) · [Controls](#controls) · [What's Tested](#whats-tested) · [What's Next](#whats-next) · [Credits](#credits)
+[Download](#download) · [How to Play](#how-to-play) · [College Baseball 27](#college-baseball-27-by-elchibo) · [Features](#features) · [Presentation](#two-ways-to-watch) · [Zone Hitting](#zone-hitting-beta) · [Controls](#controls) · [What's Tested](#whats-tested) · [What's Next](#whats-next) · [Credits](#credits)
 
 ## Source Code
 
-The full source is in this repository: [`runtime`](runtime) is the game's engine on PC, [`tools`](tools) has the recompiler and the release tools, and [`docs`](docs) has the controls and credits. [BUILDING.md](BUILDING.md) shows how to build it with your own disc.
+The full source is in this repository: [`runtime`](runtime) is the game's engine on PC, [`tools`](tools) has the recompiler and the release tools, and [`docs`](docs) has the controls and credits. [BUILDING.md](BUILDING.md) shows how to build it, and [android/BUILDING.md](android/BUILDING.md) the Android app. You need your own disc for that, too, because the game's code is made from it on your PC. The mod, the artwork and the logos aren't in the source. They come with the release.
 
-Our own code is under the [MIT License](LICENSE). Some files come, whole or in part, from alexsharkey32-cyber's MVP 2005 recomp; his parts are not covered by it and stay his. [NOTICE](NOTICE) lists them, and everything else that has its own terms.
+Our own code is under the [MIT License](LICENSE). Some files come, whole or in part, from alexsharkey32-cyber's MVP 2005 recomp; those parts are not covered by it and keep their own terms. [NOTICE](NOTICE) lists them, and everything else that has its own terms.
+
+## Download
+
+Everything is on the [Releases](https://github.com/elripalda/MVP27Baseball-Recomp/releases) page. Pick the file for your system:
+
+| System | File |
+| --- | --- |
+| Windows | `MVP27-College-Baseball-v0.5-Windows-x64.zip` |
+| Mac with an Apple chip | `MVP27-College-Baseball-v0.5-macOS-arm64.zip` |
+| Steam Deck and Linux | `MVP27-College-Baseball-v0.5-Linux-x64.tar.gz` |
+| Android | `MVP27-College-Baseball-v0.5-android-arm64.apk` |
+
+**Windows is the one we've played the most.** Mac, Linux and Android are new in this version and have had much less testing. See [What's Tested](#whats-tested).
 
 ## What You Need
 
-- Windows 10 or 11, 64-bit
+On every system:
+
 - Your own MVP 07 NCAA Baseball disc image for PS2 (USA, SLUS-21582): `.iso`, `.chd`, `.cso` or `.zso`
 - The **original** disc image, not the College Baseball 27 ISO. The mod is already in the download.
+
+| | |
+| --- | --- |
+| Windows | Windows 10 or 11, 64-bit |
+| Mac | An Apple chip, M1 or newer. It doesn't run on Intel Macs. Made for macOS 11 or newer. About 2.5 GB of free space besides the app and your disc image. |
+| Steam Deck and Linux | 64-bit (x86-64), for example Ubuntu 20.04, Debian 11 or newer (glibc 2.30), and OpenGL 3.3. About 5 GB of free space. |
+| Android | Android 10 or newer, a 64-bit ARM processor and Vulkan 1.1. 10 GB of free space. |
+
+**For a Windows PC:**
 
 | | Minimum | Recommended |
 | --- | --- | --- |
@@ -36,16 +59,52 @@ These are careful estimates. If it runs well on something older, let us know.
 
 ## How to Play
 
-1. Download the zip from [Releases](https://github.com/elripalda/MVP27Baseball-Recomp/releases) and unzip it into its own folder.
-2. Open `MVP27.exe` and choose your disc image.
-3. Give it a few minutes the first time while the mod is put together with your disc.
-4. Play ball.
+The first time, the game puts the mod together with your disc. Give it a few minutes. That happens once.
+
+### Windows
+
+1. Unzip the download into its own folder. Not into Program Files.
+2. Open `MVP27.exe`. If Windows says it protected your PC, click **More info**, then **Run anyway**.
+3. Choose your disc image and play ball.
 
 You can also get it on [RecompLauncher](https://recomplauncher.com), with cloud saves, achievements and the game's settings in one place.
 
+### Mac
+
+Apple hasn't checked this app, so macOS stops it the first time.
+
+1. Unzip the download and move **MVP 27 College Baseball** to your Applications folder.
+2. Open it. macOS says it can't check the app. Click **Done**, not Move to Trash.
+3. Open **System Settings > Privacy & Security** and scroll down to Security.
+4. Click **Open Anyway** next to MVP 27 and confirm. Your Mac may ask for your password.
+5. Choose your disc image and play ball. If your Mac asks whether MVP 27 may use the folder it's in, click **Allow**.
+
+You do steps 2 to 4 once for each new version. If Open Anyway isn't there, open the app again first.
+
+### Steam Deck and Linux
+
+1. On a Steam Deck, switch to Desktop Mode.
+2. Right-click the download and extract it.
+3. Put your disc image into the new folder, next to `MVP27`.
+4. Double-click `MVP27` and follow the setup.
+5. On a Steam Deck, right-click `MVP27` and choose **Add to Steam**. From then on it starts from Game Mode, under Non-Steam. Leave Proton off.
+
+If `MVP27` opens as a text file or not at all, right-click it, open **Properties > Permissions** and allow it to run as a program.
+
+### Android
+
+1. Download the `.apk` on your phone or tablet and open it.
+2. Android asks whether your browser or file app may install apps. Allow it, go back and install.
+3. Open the game and wait while it sets itself up.
+4. Choose your disc image and play ball. The game keeps its own copy, so you can delete the `.apk` and your disc image from the phone afterwards. Keep the image somewhere else.
+
+Android may warn you about an app it doesn't know.
+
+Play with the buttons on the screen or with a controller. The buttons disappear while a controller is connected. The Android version has simpler graphics: no new lighting, shadows, grass or uniform material. It always runs at 60 FPS, if your phone can keep up. Your saves belong to the app: **if you uninstall it, they're gone.**
+
 ## College Baseball 27 by @ElChibo
 
-College Baseball 27 is **@ElChibo's** mod for the PS2 game. He makes it, runs it and keeps it going, and he's on board with this PC version. It's the reason you can play the 2027 season here, so he gets first credit. This release has his **V1.9** built in.
+College Baseball 27 is **@ElChibo's** mod for the PS2 game. He makes it, runs it and keeps it going, and he's on board with this version. It's the reason you can play the 2027 season here, so he gets first credit. This release has his **V1.9** built in.
 
 | | Schools | Conferences |
 | --- | --- | --- |
@@ -55,7 +114,7 @@ College Baseball 27 is **@ElChibo's** mod for the PS2 game. He makes it, runs it
 
 **What comes from the mod:** the schools and conferences, 2027 rosters, ratings and schedules, uniforms, bats, the rules, and more than 800 ballparks across the three divisions.
 
-**What we built around it:** the PC version itself, the menus, the TV presentation, the graphics, Zone Hitting and everything in the settings.
+**What we built around it:** the versions for Windows, Mac, Linux and Android, the menus, the TV presentation, the graphics, Zone Hitting and everything in the settings.
 
 **Talk about the mod:** [join @ElChibo's Discord](https://discord.gg/sGXHyPnSCp). That's the place for everything about College Baseball 27, including uniforms or anything else you'd like to see added.
 
@@ -219,6 +278,15 @@ Pick **MVP 07** or **The Show** under **Settings > Controls > Control Style**. T
 
 Most of our testing so far was on Windows 11 with an RTX 4060 Ti and a DualSense. We need help with the rest.
 
+| System | So far |
+| --- | --- |
+| Windows | Full games, Dynasty and all three divisions |
+| Mac | New. Version 0.5 ran on an M6 Mac Mini with macOS 27.2.1 at about 60 fps, with simming in Dynasty and no crash. An earlier test version ran well on an M5. Other Apple chips and older macOS versions should work, but haven't been tried. Sound in 0.5 and the first start of a fresh download haven't been checked yet. |
+| Android | New. Played on one phone, a Samsung Galaxy S24 Plus, with touch and with a DualSense. On tablets the touch buttons cover the edges of the menus and part of the pitch list. A controller avoids that. Phones with other graphics chips, such as Mali, may run slower and haven't been tried. |
+| Steam Deck and Linux | New, and the least tested. It has been set up from the download and reached Select Teams on a PC with Ubuntu 24.04. No controller and no real Steam Deck yet. |
+
+What we've tried on Windows:
+
 | | |
 | --- | --- |
 | Exhibition, full games with extra innings | Works |
@@ -228,14 +296,13 @@ Most of our testing so far was on Windows 11 with an RTX 4060 Ti and a DualSense
 | ISO and CHD disc images | Works |
 | Division II and III | Works, played less than Division I |
 | Zone Hitting | Beta |
-| The Show controls and the new cameras | Works, new in this version |
+| The Show controls and the new cameras | Works |
 | Tournament, Coach Mode, Scenario Editor, Creation Zone | Needs more testing |
 | Two players on one PC | Needs more testing |
 | Xbox controllers and playing on a keyboard | Needs more testing |
 | AMD and Intel graphics cards, older PCs | Needs more testing |
 | Achievements | Needs more testing |
 | Frame rates over 60 | Experimental. Some animations and graphics may not look right. |
-| Steam Deck and Linux, through Proton | Not tested yet |
 | Online play | Not available |
 
 **Known issues**
@@ -244,22 +311,28 @@ Most of our testing so far was on Windows 11 with an RTX 4060 Ti and a DualSense
 
 ## What's Next
 
-**In the next beta**
+**In the next version**
 - A cinematic camera
 - More tuning for Zone Hitting
 - Fixes for whatever you report
 
-**Platforms**
-- Mac
-- Steam Deck and Linux
-- iOS
-- Android
+- Mac, Linux and Android: whatever you find on more computers and phones
 
-Windows comes first. The others follow one at a time, when they're ready.
+**Maybe later**
+- iOS. It's only an idea so far.
 
 ## Something Broke?
 
-Press **Report a Bug** in the launcher or under **Extras** in the main menu, or come by the [Discord](https://discord.gg/FUzqGM2cvf). Attach the log: `mvp07.log` next to `MVP27.exe`, or with RecompLauncher `mvp27.log` in the `logs` folder. It usually tells us what happened.
+Press **Report a Bug** in the launcher or under **Extras** in the main menu, or come by the [Discord](https://discord.gg/FUzqGM2cvf). Attach the log. It usually tells us what happened.
+
+| System | Where the log is |
+| --- | --- |
+| Windows | `mvp07.log` next to `MVP27.exe`. With RecompLauncher: `mvp27.log` in the game's `logs` folder. |
+| Mac | `mvp27.log` in `logs`. In the launcher choose **About > Open Game Folder**, or in Finder **Go > Go to Folder** and enter `~/Library/Application Support/MVP 27 College Baseball` |
+| Steam Deck and Linux | `mvp27.log` in the `logs` folder next to `MVP27`. With RecompLauncher: in the game's data folder. |
+| Android | `MVP27-log.txt` in your Downloads. Open the game once more after the problem, then it's there. |
+
+On Windows, Mac and Linux, if the game crashed and you've started it again since, send the one with `-1` in its name.
 
 For rosters, uniforms, ballparks and ideas for the mod, go to [@ElChibo's Discord](https://discord.gg/sGXHyPnSCp).
 
@@ -267,19 +340,13 @@ For rosters, uniforms, ballparks and ideas for the mod, go to [@ElChibo's Discor
 
 None of the game's files are in the download or in this repository. The mod is stored as differences to your disc, which is why you need the original one. We can't help you find a disc image.
 
-`MVP27.exe` is the game's program, recompiled for Windows. That's what a recomp is.
-
-## Source Code
-
-Everything we wrote is here: the recompiler, the runtime, the menus, the broadcast graphics and the release tools. [BUILDING.md](BUILDING.md) has the steps. You need your own disc for that, too, because the game's code is made from it on your PC.
-
-The mod, the artwork and the logos aren't in the source. They come with the release.
+The program in the download is the game's own, recompiled for your system. That's what a recomp is.
 
 ## Credits
 
 **[@ElChibo](#college-baseball-27-by-elchibo)**: College Baseball 27, the mod this is built around. Schools, rosters, uniforms, ballparks and rules. [Discord](https://discord.gg/sGXHyPnSCp) · [Venmo](https://venmo.com/u/ElChibo)
 
-**[@ElRipalda](https://github.com/elripalda)**: MVP 27 for PC, design, art direction and presentation.
+**[@ElRipalda](https://github.com/elripalda)**: MVP 27 for Windows, Mac, Linux and Android, design, art direction and presentation.
 
 **Recompilation and research**
 - [alexsharkey32-cyber](https://github.com/alexsharkey32-cyber/mvp-2005-recomp-source): MVP 2005 recomp

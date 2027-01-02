@@ -5,6 +5,7 @@
 #include <functional>
 #include "iop.h"
 #include <atomic>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -133,7 +134,7 @@ extern std::string g_page_name; void ui_message(const char* m);
 extern std::atomic<bool> g_cpu_both; extern std::atomic<int> g_tap_run; bool sb_free_teams(); std::atomic<bool> g_side_none{false};      // (nobody has a school: X means CPU vs. CPU, which the line of buttons says)
 std::atomic<int> g_pad_side[6]; std::atomic<bool> g_pad_known{false}, g_pad_none{false}; static bool side_ok(u32 q) { for (u32 i = 0; i < 6; i++) if (const s32 s = ee_rd<s32>(q + 540 + 32 * i); s < -1 || s > 1) return false; return ee_rd<s32>(q + 0x224) < -900; }      // (the last: where its first word would stand, the layout has put it out of the picture)
 static void nav_side(u32 at) {
-    static int n = 0; static bool was = false; const bool x = (g_pad[0].buttons & PAD_CROSS) != 0, edge = x && !was; was = x;
+    extern u16 g_pad_down; static const bool script = std::getenv("MVP_INPUT") || std::getenv("MVP_AUTOPRESS"); static int n = 0; static bool was = false; const bool x = ((script ? g_pad_down : g_pad[0].buttons) & PAD_CROSS) != 0, edge = x && !was; was = x;
     const bool teams = g_page_name == "fes_teamselect.fel"; static u32 sel = 0; static int looks = 0, wait = 0; if (!teams && g_page_name != "fes_hrdplayerselect.fel") { n = 0; sel = 0; looks = wait = 0; g_side_none = g_pad_known = g_pad_none = false; for (auto& s : g_pad_side) s = -1; return; }
     // whose side each controller is on: 0 home, 1 away, -1 nobody's. The game's part "CNTRLSELECT" keeps it (32 bytes for each); the runtime draws the pads and the words over them (scorebook.inc, sb_pads), so that nothing flies about
     auto part = [](u32 q) { return ee_rd<u32>(q + 12) == 0x52544e43 && ee_rd<u32>(q + 16) == 0x4c45534c && ee_rd<u32>(q + 20) == 0x544345; };
@@ -363,9 +364,19 @@ void hle_timing_b(EEContext* c) { bc_timing(timing_of_pitch(c), c->r[6].UW[0] ? 
 // the game's own list of what has happened (24 bytes each: what, when, by whom ...); its scripts, cutscenes and speakers read it
 void f_004d80a8_orig(EEContext* c);
 void hle_game_event(EEContext* c) { bc_event(c->r[4].UW[0], c->r[5].UW[0], c->r[6].UW[0], c->r[7].UW[0], c->f[12].f); f_004d80a8_orig(c); }
+// The mod's two mails about the schedule say "then press Square": there it is the button the player has (Xbox, keys). A mail is set line by line, and the game copies what it is given: ours lies on its stack meanwhile
+static bool mail_button(EEContext* c) {
+    if (g_page_name.compare(0, 10, "fes_femail")) return false; extern std::string pad_square_word(); const u32 p = c->r[5].UW[0]; if (p < 0x100000 || p >= EE_RAM_SIZE - 1024) return false;
+    std::u16string t; for (u32 ch; t.size() < 400 && (ch = ee_rd<u16>(p + 2 * (u32)t.size()));) t += (char16_t)ch; const auto letter = [&](size_t i) { return i < t.size() && t[i] < 128 && std::isalnum((int)t[i]); }; size_t at = 0;
+    for (;; at++) { if (at + 6 > t.size()) return false; size_t k = 0; while (k < 6 && (t[at + k] | 32) == u"square"[k]) k++; if (k == 6 && !letter(at + 6) && !(at && letter(at - 1))) break; }
+    const std::string w = pad_square_word(); if (w.empty() || w.size() > 40) return false; t.replace(at, 6, std::u16string(w.begin(), w.end()));
+    const u64 sp = c->r[29].UD[0]; const u32 to = (u32)sp - 1024; for (u32 i = 0; i <= t.size(); i++) ee_wr<u16>(to + 2 * i, i < t.size() ? (u16)t[i] : 0);
+    c->r[29].SD[0] = (s32)to; c->r[5].UD[0] = to; f_00202eb8_orig(c); c->r[29].UD[0] = sp; return true;
+}
 void hle_text_set(EEContext* c) {
     bc_text(c->r[5].UW[0]); bc_fielder(c->r[4].UW[0], c->r[5].UW[0]); bc_scroll(c, c->r[4].UW[0], c->r[5].UW[0]);
     if (g_mod_pages) page_cell(c); { extern void sb_cell_text(u32, u32); sb_cell_text(c->r[4].UW[0], c->r[5].UW[0]); }
+    if (mail_button(c)) return;
     if (g_nav_icon) { const u32 p = c->r[5].UW[0]; u32 n = 0; while (n < 200 && ee_rd<u16>(p + 2 * n) == '-') n++; if (n > 12 && !ee_rd<u16>(p + 2 * n)) c->r[5].UD[0] = p + 2 * n; }
     f_00202eb8_orig(c);
 }

@@ -1,0 +1,9 @@
+ndk/
+sdk/
+SDL2/
+out/
+release/
+*.keystore
+*.jks
+*.apk
+*.idsig

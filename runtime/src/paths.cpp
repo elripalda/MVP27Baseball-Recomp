@@ -38,7 +38,7 @@ static bool is_game_folder(const fs::path& d) {
     return false;
 }
 // what belongs to the player in a game folder (everything else there came with the program)
-static const char* const kPlayerData[] = {"mvp07.ini", "memcards", "memcards-backup", "mods", "mods-off", "textures", "features", "game", "music", "Soundtrack", "jukebox.txt", "teams", "screenshots"};
+static const char* const kPlayerData[] = {"mvp07.ini", "memcards", "memcards-backup", "mods", "mods-off", "textures", "features", "game", "music", "Soundtrack", "jukebox.txt", "jukebox", "teams", "screenshots"};
 // an older version's folder next to this one, with the player's things in it (the newest such folder)
 static fs::path older_install(const fs::path& prog) {
     std::error_code ec; fs::path best; fs::file_time_type bt{};
@@ -103,10 +103,18 @@ void data_dir_init(const char* argv0) {
 #endif
     if (kept) {}
     else if (const char* h = std::getenv("MVP_HOME")) dir = h;
+#if defined(__linux__) && !defined(__ANDROID__)
+    else if (const char* home = std::getenv("HOME"); is_game_folder(fs::current_path(ec)) && !(home && fs::equivalent(fs::current_path(ec), home, ec))) dir = fs::current_path(ec);      // (a start from the desktop has the home folder as the current one)
+#else
     else if (is_game_folder(fs::current_path(ec))) dir = fs::current_path(ec);
+#endif
     else {
         const bool bundle = prog.string().find(".app/Contents") != std::string::npos; bundled = bundle;
+#if defined(__linux__) && !defined(__ANDROID__)
+        if ((is_game_folder(prog) || fs::exists(prog / "portable", ec)) && access(prog.c_str(), W_OK) == 0) dir = prog;      // (installed by the system: nothing can be written beside the program)
+#else
         if (!bundle && (is_game_folder(prog) || fs::exists(prog / "portable", ec))) dir = prog;
+#endif
         else {
 #if defined(__APPLE__)
             const char* home = std::getenv("HOME");
@@ -116,9 +124,9 @@ void data_dir_init(const char* argv0) {
             dir = fs::path(la ? la : ".") / "MVP07 Recomp";
 #else
             const char* x = std::getenv("XDG_DATA_HOME"); const char* home = std::getenv("HOME");
-            dir = x && *x ? fs::path(x) / "mvp07-recomp" : fs::path(home ? home : ".") / ".local" / "share" / "mvp07-recomp";
+            dir = (x && *x ? fs::path(x) : fs::path(home ? home : ".") / ".local" / "share") / "mvp27-college-baseball";
 #endif
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && (!defined(__linux__) || defined(__ANDROID__))
             if (!is_game_folder(dir)) {                                     // first start of this version: an older one next to it?
                 fs::path old = older_install(prog);
                 if (!old.empty() && !move_player_data(old, dir)) dir = old;
@@ -126,6 +134,9 @@ void data_dir_init(const char* argv0) {
 #endif
         }
     }
+#if defined(__linux__) && !defined(__ANDROID__)
+    bundled = true;                                                                      // the log goes into logs/: nobody sees what a program started by Steam or the desktop prints
+#endif
     fs::create_directories(dir, ec);
     fs::current_path(dir, ec);
     if (ec) std::fprintf(stderr, "game folder %s: %s\n", dir.string().c_str(), ec.message().c_str());

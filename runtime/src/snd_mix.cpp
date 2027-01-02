@@ -440,7 +440,7 @@ bool snd_poll() {
 // needs nothing of the game, so it goes on from here, with the volume that is set at that moment. On the game's own thread, like process_block; everything else of the game's sound stands still, as it did
 void snd_menu_poll() {
     if (!s_started || g_fast_forward || kernel_turbo() != 1) return; static u64 next = 0; const u64 now = host_time_ns(); if (now - next > 200000000ull && now > next) next = now;
-    extern void player_mix(float* lr, int n); static float mix[TICK_SAMPLES * 2]; static s16 out[TICK_SAMPLES * 2]; const int ahead = std::max(10, s_ahead_ticks);      // (at least 107 ms: the menu draws a picture between two looks)
+    extern void soundtrack_menu_poll(); soundtrack_menu_poll(); extern void player_mix(float* lr, int n); static float mix[TICK_SAMPLES * 2]; static s16 out[TICK_SAMPLES * 2]; const int ahead = std::max(10, s_ahead_ticks);      // (at least 107 ms: the menu draws a picture between two looks)
     for (int k = 0; k < ahead; k++) {
         if (const int q = queued_bytes(); q >= 0) { if (q >= TICK_SAMPLES * 4 * ahead) return; } else { if (now < next) return; next += TICK_NS; }      // (without a device, by the clock: tests)
         std::memset(mix, 0, sizeof mix); player_mix(mix, TICK_SAMPLES); for (int i = 0; i < TICK_SAMPLES * 2; i++) out[i] = (s16)std::clamp((int)std::lrint(mix[i]), -32768, 32767); output(out, TICK_SAMPLES);

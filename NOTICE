@@ -19,10 +19,10 @@ These files come from his source, whole or in part. The number says how much of 
    99 %  runtime/include/vu1_core.h
    97 %  runtime/src/ee_hw.cpp
    63 %  runtime/src/ee_interp.cpp
-   70 %  runtime/src/ee_kernel.cpp
+   67 %  runtime/src/ee_kernel.cpp
    64 %  runtime/src/ee_runtime.cpp
   100 %  runtime/src/font_data.h
-   23 %  runtime/src/frontend.cpp
+   21 %  runtime/src/frontend.cpp
     6 %  runtime/src/frontend_menu.inc
    21 %  runtime/src/frontend_setup.inc
   100 %  runtime/src/fs_util.cpp
@@ -30,15 +30,15 @@ These files come from his source, whole or in part. The number says how much of 
    75 %  runtime/src/game_art.h
    96 %  runtime/src/gl_funcs.h
    69 %  runtime/src/gs.cpp
-   63 %  runtime/src/gs_dma.cpp
-   29 %  runtime/src/gs_gpu.cpp
+   62 %  runtime/src/gs_dma.cpp
+   27 %  runtime/src/gs_gpu.cpp
    68 %  runtime/src/gs_gpu.h
     2 %  runtime/src/hle.cpp
    99 %  runtime/src/installer.cpp
   100 %  runtime/src/installer.h
    94 %  runtime/src/iop_hle.cpp
    96 %  runtime/src/iop_mc.cpp
-   71 %  runtime/src/iop_pad.cpp
+   68 %  runtime/src/iop_pad.cpp
    97 %  runtime/src/iop_servers.cpp
    70 %  runtime/src/iop_snd.cpp
    98 %  runtime/src/ipu.cpp
@@ -52,12 +52,12 @@ These files come from his source, whole or in part. The number says how much of 
     1 %  runtime/src/mod_iso.cpp
    76 %  runtime/src/music_import.cpp
    66 %  runtime/src/music_import.h
-   54 %  runtime/src/paths.cpp
+   51 %  runtime/src/paths.cpp
    31 %  runtime/src/png.cpp
    56 %  runtime/src/present.h
    67 %  runtime/src/present_gl.cpp
    82 %  runtime/src/present_sdl.cpp
-   49 %  runtime/src/settings.cpp
+   47 %  runtime/src/settings.cpp
    69 %  runtime/src/snd_mix.cpp
    18 %  runtime/src/ui.cpp
    40 %  runtime/src/ui.h
@@ -103,6 +103,9 @@ These files come from his source, whole or in part. The number says how much of 
 
 EVERYTHING ELSE THAT IS OURS
 These parts are under the MIT License, see LICENSE. That includes our own additions to the files listed above, but not the original parts of those files. Without their author's permission, the MIT License doesn't let you use those files as a whole.
+
+FROM RECOMPLAUNCHER
+android/app/java/com/recomplauncher/savedoor/RecompSaveDoor.java comes unchanged from RecompLauncher by elripalda, https://github.com/elripalda/RecompLauncher, which is under the GNU General Public License, version 3. That license applies to this file, not our MIT License.
 
 WORK BY OTHERS
 runtime/third_party and the single files named in docs/CREDITS.txt come with their own licenses, which are kept beside them or at their top.

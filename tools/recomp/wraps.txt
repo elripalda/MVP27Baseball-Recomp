@@ -62,3 +62,5 @@
 0x004ce750  hle_draw_man         # a man on the field is drawn: with the pitching view from behind the batter nobody stands before the camera (camera.cpp)
 0x00237180  hle_meter_a            # where the meter of the classic pitching stands: below the score bug
 0x002609c8  hle_meter_b            # likewise, the other class of it
+0x0072b408  hle_sim_page               # the page of a simulation: pictures may come as fast as they can while games are simulated (sim_speed.cpp)
+0x0019c8c8  hle_sim_find               # a list searched entry by entry, a quarter of a simulated day: in one go

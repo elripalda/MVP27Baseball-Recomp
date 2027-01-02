@@ -56,6 +56,8 @@ static struct PadMan : IopServer {
 // ---------------------------------------------------------------- scripted input (headless testing)
 // MVP_INPUT="600:CROSS,660:DOWN,700:START" presses buttons at the given vsync for 20 vsyncs ("660:DOWN/6": for 6).
 struct Scripted { u64 frame; u16 buttons; u64 dur; u8 sticks = 0; float early = 0; bool raw = false, seen = false; };          // dur 0 = the default length
+// "@teamselect+90:UP/6": 90 frames after this page has opened, every time it opens (the pages come at other times on every PC); "@title+50:START/6": every 50 frames until the first page is there
+struct OnPage { std::string page; u64 after; u16 buttons; u64 dur; u8 sticks; }; static std::vector<OnPage> s_on_page;
 static std::vector<Scripted> s_script; static std::recursive_mutex s_script_mx;      // (test commands come from the drawing thread)
 // sticks in scripts: RX- RX+ RY- RY+ LX- LX+ LY- LY+ (pushed all the way)
 static u8 stick_from_name(const std::string& n) {
@@ -78,6 +80,7 @@ static void parse_script() {
                 size_t t = names.find('+', r); if (t == std::string::npos) t = names.size();
                 b |= pad_button_from_name(names.substr(r, t - r).c_str()); st |= stick_from_name(names.substr(r, t - r)); r = t + 1;
             }
+            if (const size_t at = item.find('+'); item[0] == '@' && at != std::string::npos && at < c) s_on_page.push_back({item.substr(1, at - 1), std::strtoull(item.c_str() + at + 1, nullptr, 10), b, dur, st}); else
             s_script.push_back({f, b, dur, st});
         }
         p = q + 1;
@@ -121,6 +124,10 @@ void pad_vsync(u64 vsync) {
     static const u64 t0 = host_time_ns();
     u64 dur = 20;
     if (ms) { vsync = (host_time_ns() - t0) / 1000000; dur = 330; }
+    if (!s_on_page.empty() && !ms) {
+        extern std::string g_page_name; static std::string was; static bool any = false; const bool opened = g_page_name != was; was = g_page_name; any = any || !was.empty();
+        std::lock_guard<std::recursive_mutex> lk(s_script_mx); for (auto& o : s_on_page) if (o.page == "title" ? !any && vsync >= 200 && o.after && vsync % o.after == 0 : opened && was == "fes_" + o.page + ".fel") s_script.push_back({vsync + (o.page == "title" ? 0 : o.after), o.buttons, o.dur, o.sticks});
+    }
     u16 scripted = 0, raw = 0; u8 sticks = 0, raw_sticks = 0; float early = 0;
     const bool hold = s_hold;
     { std::lock_guard<std::recursive_mutex> lk(s_script_mx);
@@ -128,7 +135,7 @@ void pad_vsync(u64 vsync) {
     { static bool was = false; const bool on = raw || raw_sticks; if (on || was) { PadSnap n; n.t = host_time_ns() - (u64)(early * 1e6f); n.buttons = raw; for (int k = 0; k < 4; k++) if (raw_sticks & (3 << (2 * k))) n.stick[(k + 2) & 3] = (raw_sticks & (1 << (2 * k))) ? 0x00 : 0xff; pad_source(0, 0, n); } was = on; }
     s_frame++; g_pad_down = g_pad[0].buttons | g_pad[1].buttons | scripted;
     { static u16 was = 0; const u16 now = g_pad_down; if ((now & ~was) & (PAD_CROSS | PAD_START)) { extern void sb_pressed(); sb_pressed(); } was = now; }
-    extern u16 pitch_skip(u16); const u16 hidden = pitch_skip(g_pad_down);
+    extern u16 pitch_skip(u16); extern u16 sim_hold(u16); const u16 hidden = pitch_skip(g_pad_down) | sim_hold(g_pad_down);
     s_scripted = scripted; s_sticks = sticks; s_hidden = hidden; s_vblank_at = host_time_ns();
     for (int port = 0; port < 2; port++) pad_write(port);
 }
@@ -189,7 +196,7 @@ void hle_pad_read(EEContext* c) {
         if (port == 0 && s_early > 0) { pad_mark(0, s_early_b, pad_read_time(0) - (u64)(s_early * 1e6f)); s_early = 0; }
         if (late) {
             extern void control_style_sticks(int, u16, u8*); control_style_sticks((int)port, s.raw, s.stick); PadState& p = g_pad[port]; p.buttons = s.buttons & ~fixed; p.lx = s.stick[0]; p.ly = s.stick[1]; p.rx = s.stick[2]; p.ry = s.stick[3];
-            g_pad_down = g_pad[0].buttons | g_pad[1].buttons | s_scripted; s_hidden = pitch_skip(g_pad_down); s_frame++; pad_write((int)port);
+            g_pad_down = g_pad[0].buttons | g_pad[1].buttons | s_scripted; extern u16 sim_hold(u16); s_hidden = pitch_skip(g_pad_down) | sim_hold(g_pad_down); s_frame++; pad_write((int)port);
         }
         if (port == 0) pad_log_read(s_vblank_at);
     }

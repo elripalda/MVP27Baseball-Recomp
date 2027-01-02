@@ -12,7 +12,7 @@ static u32 rd32(u32 a) { u32 v = 0; if (a >= 0x100000 && a < EE_RAM_SIZE - 4 && 
 static u16 rd16(u32 a) { u16 v = 0; if (a >= 0x100000 && a < EE_RAM_SIZE - 2 && !(a & 1)) std::memcpy(&v, g_ram + a, 2); return v; }
 static std::string wide(u32 a, int most) { std::string s; for (int i = 0; i < most; i++) { const u16 c = rd16(a + 2 * i); if (!c) break; s += c < 256 ? (char)c : c == 0x2019 ? '\'' : ' '; } return s; }
 static std::mutex s_mx; static std::map<int, std::string> s_cell; static std::string s_of; static std::map<std::string, SbSchool> s_name; static unsigned s_changes = 0;
-static std::string s_hint;
+static std::string s_hint; static u32 s_g = 0; static int s_gx = 0, s_gy = 0;      // (a cell of the list, to find the list itself by)
 static bool watched(const std::string& p) { for (const char* k : {"fes_ftop25rank.fel", "fes_standings.fel", "fes_leaders.fel", "fes_statsteam.fel", "fes_fconflineup2.fel"}) if (p == k) return true; return false; }
 // the schools: rd(rd(0x857e70) + 48), see season_news in broadcast_ee.cpp
 static void schools() {
@@ -47,9 +47,22 @@ void sb_cell_text(u32 node, u32 str) {                          // a cell is a g
         static std::map<u32, int> of; auto i = of.find(g); if (i != of.end() && rd32(g - i->second % 65536 * 4 + 12) != 0x4c4c4543) of.clear(), i = of.end(); if (i == of.end()) { int k = 1; while (k < 16000 && !(rd32(g - 4 * k + 12) == 0x4c4c4543 && (rd32(g - 4 * k + 16) & 0xffff) - 0x31 < 2)) k++; if (k == 16000) return; i = of.emplace(g, k + 65536 * (int)((rd32(g - 4 * k + 16) & 0xff) - 0x31)).first; }
         grid = 10 * (i->second / 65536);
     }
-    std::lock_guard<std::mutex> l(s_mx); if (s_of != g_page_name) { s_of = g_page_name; s_cell.clear(); schools(); } if (s_of == "fes_ftop25rank.fel" && !grid && g_ram[g + 13] == '0' && !y) hint(g); std::string& o = s_cell[(grid + g_ram[g + 13] - '0') * 100 + y]; if (o != t) { o = t, s_changes++; static const bool say = std::getenv("MVP_CELLS"); if (say) std::fprintf(stderr, "[cell] X%dY%d %s\n", grid + g_ram[g + 13] - '0', y, t.c_str()); }
+    std::lock_guard<std::mutex> l(s_mx); if (s_of != g_page_name) { s_of = g_page_name; s_cell.clear(); schools(); s_g = 0; } s_g = g; s_gx = g_ram[g + 13] - '0'; s_gy = y; if (s_of == "fes_ftop25rank.fel" && !grid && g_ram[g + 13] == '0' && !y) hint(g); std::string& o = s_cell[(grid + g_ram[g + 13] - '0') * 100 + y]; if (o != t) { o = t, s_changes++; static const bool say = std::getenv("MVP_CELLS"); if (say) std::fprintf(stderr, "[cell] X%dY%d %s\n", grid + g_ram[g + 13] - '0', y, t.c_str()); }
 }
 std::string sb_cell(int x, int y) { std::lock_guard<std::mutex> l(s_mx); auto i = s_cell.find(y < 0 ? -x : x * 100 + y); return i == s_cell.end() || s_of != g_page_name ? std::string() : i->second; }
+// The game writes the words of a long list once, all of its lines (the Top 25: 25, 12 of them are to be seen), and moves the cells when it scrolls. The list: +0x4c lines,
+// +0x50 columns, +0x5c lines to be seen, +0x64 lines that always stay (a heading), +0x74 how far it is scrolled, +0x9c its cells, line by line (0x1f6758, 0x1fa4d8)
+int sb_row(int line) {
+    std::lock_guard<std::mutex> l(s_mx); if (line < 0 || !s_g || s_of != g_page_name || (s_of != "fes_ftop25rank.fel" && s_of != "fes_standings.fel")) return line;
+    static u32 at = 0, none = 0; static int wait = 0; auto is = [](u32 a) { const u32 n = rd32(a + 0x4c), c = rd32(a + 0x50), t = rd32(a + 0x9c); return c > (u32)s_gx && c < 64 && n > (u32)s_gy && n < 100 && t && rd32(t + 4 * (s_gy * c + s_gx)) == s_g; };
+    if (!at || !is(at)) {                                          // it lies right before its cells, as in the layout
+        at = 0; if (none == s_g && wait-- > 0) return line; for (u32 d = 4; d < 0x40000 && !at; d += 4) { if (is(s_g - d)) at = s_g - d; else if (is(s_g + d)) at = s_g + d; }
+        if (std::getenv("MVP_CELLS")) std::fprintf(stderr, "[list] at %x, cell X%dY%d at %x\n", at, s_gx, s_gy, s_g); if (!at) { none = s_g; wait = 600; return line; }
+    }
+    if (rd32(at + 0x88) & 4) return line;                          // (this kind writes the words again instead)
+    const int n = (int)rd32(at + 0x4c), seen = (int)rd32(at + 0x5c), stay = (int)rd32(at + 0x64), off = (int)rd32(at + 0x74); if (seen < 1 || seen > n || stay < 0 || stay > seen || off < 0 || off > n - seen) return line;
+    return line >= seen ? -1 : line < stay ? line : line + off;
+}
 bool sb_school_of(const std::string& n, SbSchool& s) { std::lock_guard<std::mutex> l(s_mx); auto i = s_name.find(n); if (i == s_name.end()) i = s_name.find("|" + n); if (i == s_name.end()) return false; s = i->second; return true; }
 // Tests: a recorded page (--gs-replay) with the game's memory of that moment and the texts of its lists ("[cell] X0Y0 text", a line each)
 void sb_cells_replay() {

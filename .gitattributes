@@ -1,0 +1,2 @@
+# the patch must keep its line ends
+android/*.patch text eol=lf

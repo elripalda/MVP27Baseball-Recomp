@@ -2,8 +2,9 @@
 """Makes the zip that players download, and refuses to if there is anything in it that doesn't belong there.
 
     python3 tools/release/make_release.py OUT_DIR --exe MVP27.exe --sdl SDL2.dll --espn mods/espn --layouts layouts.pack --pack mvp27.pack
-                                          [--version 0.25-beta.3] [--disc "MVP 07 NCAA Baseball (USA).iso" --raw-pack raw.pack] [--words private.txt]
+                                          [--version 0.5] [--disc "MVP 07 NCAA Baseball (USA).iso" --raw-pack raw.pack] [--words private.txt]
     python3 tools/release/make_release.py --check THE.zip [--disc ...] [--raw-pack ...] [--words ...]
+    python3 tools/release/make_release.py --check MAC.zip --windows THE_WINDOWS.zip [--user NAME] [the same]      (both are looked at; the Mac one is made by make_mac.py)
 
 Before it, in this order:
     MVP27 --make-mod-pack DISC                                 mods/mvp27.pack from complete mod folders
@@ -16,8 +17,10 @@ Before it, in this order:
 --words: a text file with words that must not appear anywhere (names, folders), one per line. It is not part of the source.
 """
 import argparse
+import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import struct
@@ -40,12 +43,25 @@ FOLDERS = {                                                # what may be where
     "Soundtrack/": {".txt"},
 }
 LAYOUTS = ("DATA", "classic/DATA", "disc10/DATA", "modern/DATA")      # in layouts.pack instead
-NEVER = re.compile(r"(^|/)(memcards|screenshots|logs|cache|dump|__pycache__|\.git|\.DS_Store|Thumbs\.db|desktop\.ini)(/|$)|\.(iso|chd|cso|zso|bin2|big|elf|loc|fel|ssh|sfn|vp6|asf|log|dmp|psu|ps2|ini|bak|tmp|part|pdb|psd|ai|mp3|m4a|flac|ogg|wav|py|zip|7z)$|SLUS|BASLUS|played\.txt|jukebox\.txt", re.I)
+NEVER = re.compile(r"(^|/)(memcards|screenshots|logs|cache|dump|__pycache__|\.git|\.DS_Store|Thumbs\.db|desktop\.ini)(/|$)|\.(iso|chd|cso|zso|bin2|big|elf|loc|fel|ssh|sfn|vp6|asf|log|dmp|psu|ps2|ini|bak|tmp|part|pdb|psd|ai|mp3|m4a|flac|ogg|wav|py|zip|7z)$|SLUS|BASLUS|played\.txt|jukebox\.txt|windowtest\.txt", re.I)
 PRIVATE = [(re.compile(p, re.I), t) for p, t in (
     (rb"/home/[a-z]", "a folder of the build computer"), (rb"[a-z]:[\\/]+users[\\/]+[^\\/%<\"\s]", "a Windows user's folder"), (rb"/Users/[a-z]", "a Mac user's folder"), (rb"/root/", "a folder of the build computer"),
     (rb"gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{20}|sk-[a-z]{2,5}-[A-Za-z0-9_-]{20}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY", "a key"),
     (rb"generated with \[|co-authored-by:", "a line that doesn't belong into a release"))]
 ZIP_TIME = (2027, 1, 1, 12, 0, 0)
+APP = "MVP 27 College Baseball.app/Contents/"
+SDL = "Frameworks/SDL2.framework/"
+MAC_LINKS = {SDL + "SDL2": b"Versions/Current/SDL2", SDL + "Resources": b"Versions/Current/Resources", SDL + "Versions/Current": b"A"}
+MAC_OWN = {"MacOS/MVP27", "Info.plist", "PkgInfo", "_CodeSignature/CodeResources", "Resources/MVP27.icns"} | {SDL + "Versions/A/" + f for f in (      # everything else has to be in the Windows release, too
+    "SDL2", "_CodeSignature/CodeResources", "Resources/Info.plist", "Resources/License.txt", "Resources/ReadMe.txt", "Resources/default.metallib",
+    "Resources/CMake/sdl2-config.cmake", "Resources/CMake/sdl2-config-version.cmake")}
+MAC_MAY = {SDL + "Versions/A/Resources/" + f for f in ("default.metallib", "CMake/sdl2-config.cmake", "CMake/sdl2-config-version.cmake")}      # may be missing
+MAC_PRIVATE = [(re.compile(x, re.I), t) for x, t in ((rb"MVP07-recomp|scratchpad|Source Code[\\/]", "a folder of the build computer"), (rb"[a-z0-9][a-z0-9._%+-]+@(?:[a-z0-9-]{2,}\.)+[a-z]{2,}", "an e-mail address"))]
+MAC_FINE = {                                               # looked at, and harmless: only this text, only in this file
+    SDL + "Versions/A/SDL2": b"/" + b"Users/runner/work/SDL/",                                     # the computer that SDL's makers build it on
+    SDL + "Versions/A/Resources/License.txt": b"Sam Lantinga <slouken@libsdl.org>",          # SDL's license names its author
+    "MacOS/MVP27": b"\0Scratchpad RAM\0"}                                                    # a part of the PlayStation 2's memory, as rcheevos calls it
+NOT_MAC = {"MVP27.exe", "SDL2.dll", "README.txt"}          # of the Windows release
 
 
 def rel_files(root):
@@ -185,13 +201,26 @@ def find_original(disc, files):
     return r.stdout.splitlines()
 
 
+def open_release(name):
+    """a release's zip; if everything in it lies in one folder with the name of the zip, as if it didn't"""
+    z = zipfile.ZipFile(name)
+    top = {n.split("/")[0] for n in z.namelist() if n}
+    if len(top) == 1 and re.fullmatch(r"MVP27-College-Baseball-v[0-9A-Za-z.\-]+-Windows-x64", min(top)):
+        n = len(min(top)) + 1
+        for i in z.filelist:
+            i.filename = i.filename[n:]
+        z.filelist = [i for i in z.filelist if i.filename]
+        z.NameToInfo = {i.filename: i for i in z.filelist}
+    return z
+
+
 def check(name, disc=None, raw=None, words=None):
     bad = []
     size = os.path.getsize(name)
     if size >= LIMIT:
         bad.append("the zip has %d bytes, GitHub takes less than %d" % (size, LIMIT))
     extra = [re.compile(re.escape(w.strip().encode()), re.I) for w in open(words, encoding="utf-8") if w.strip()] if words else []
-    with zipfile.ZipFile(name) as z, tempfile.TemporaryDirectory() as t:
+    with open_release(name) as z, tempfile.TemporaryDirectory() as t:
         names = z.namelist()
         low = [n.lower() for n in names]
         bad += ["twice: " + n for n in names if low.count(n.lower()) > 1] if len(set(low)) != len(low) else []
@@ -252,15 +281,167 @@ def check(name, disc=None, raw=None, words=None):
     return not bad
 
 
+def arm64(data):
+    """a Mac program for Apple chips, alone or in a file for both chips"""
+    if data[:4] == b"\xca\xfe\xba\xbe":
+        return any(struct.unpack(">I", data[8 + 20 * k:12 + 20 * k])[0] == 0x0100000C for k in range(min(8, struct.unpack(">I", data[4:8])[0])))
+    return data[:8] == b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
+
+
+def signed(data):
+    """has LC_CODE_SIGNATURE (a program for one chip)"""
+    n, p = struct.unpack("<I", data[16:20])[0] if len(data) > 32 else 0, 32
+    for _ in range(min(n, 1000)):
+        if p + 8 > len(data):
+            break
+        kind, size = struct.unpack("<II", data[p:p + 8])
+        if kind == 0x1D:
+            return True
+        p += max(size, 8)
+    return False
+
+
+def same(a, b):
+    """two open files, to the last byte; and the SHA-256 of the first"""
+    h, ok = hashlib.sha256(), True
+    while True:
+        x, y = a.read(1 << 20), b.read(1 << 20)
+        h.update(x)
+        ok = ok and x == y
+        if not x and not y:
+            return ok, h.digest()
+
+
+def user_folders(users=()):
+    """the folder names of whoever runs this, and of --user: only looked up now, never written down here"""
+    names = {os.path.basename(os.path.expanduser("~").rstrip("/\\")), os.environ.get("USER", ""), os.environ.get("USERNAME", ""), *users} - {"", "~", "root"}
+    return [(re.compile(rb"[\\/]" + re.escape(u.encode()) + rb"[\\/]", re.I), "a user's folder") for u in sorted(names)]
+
+
+def check_mac(name, windows, disc=None, raw=None, words=None, users=()):
+    """the Mac zip: the same contents as the Windows release, and nothing that isn't known"""
+    if not check(windows, disc, raw, words):
+        print("the Windows release itself was refused")
+        return False
+    bad, size = [], os.path.getsize(name)
+    if size >= LIMIT:
+        bad.append("the zip has %d bytes, GitHub takes less than %d" % (size, LIMIT))
+    extra = [re.compile(re.escape(w.strip().encode()), re.I) for w in open(words, encoding="utf-8") if w.strip()] if words else []
+    private = PRIVATE + MAC_PRIVATE + user_folders(users) + [(x, "a private word") for x in extra]
+    with zipfile.ZipFile(name) as z, open_release(windows) as w, tempfile.TemporaryDirectory() as t:
+        names = [i.filename for i in z.infolist() if not i.is_dir()]
+        low = [n.lower() for n in names]
+        bad += ["twice: " + n for n in names if low.count(n.lower()) > 1] if len(set(low)) != len(low) else []
+        shared = {APP + "Resources/" + n: n for n in w.namelist() if n not in NOT_MAC and not n.endswith("/")}
+        want = {"README.txt"} | {APP + n for n in MAC_OWN | set(MAC_LINKS)} | set(shared)
+        bad += ["missing: " + n for n in sorted(want - {APP + n for n in MAC_MAY} - set(names))]
+        folders = {n[:k + 1] for n in want for k, c in enumerate(n) if c == "/"}
+        small, sums, look = {}, {}, []
+        for i in z.infolist():
+            n, mode = i.filename, i.external_attr >> 16
+            inside = n[len(APP):] if n.startswith(APP) else ""
+            if i.is_dir():
+                if n not in folders:
+                    bad.append("doesn't belong in there: " + n)
+                continue
+            if n not in want:
+                bad.append(("never: " if NEVER.search(n) or "__MACOSX" in n else "doesn't belong in there: ") + n)
+            if inside in MAC_LINKS:
+                if mode >> 12 != 0xA or i.file_size > 200 or z.read(i) != MAC_LINKS[inside]:
+                    bad.append("has to be a link to %s: %s" % (MAC_LINKS[inside].decode(), n))
+                continue
+            if mode >> 12 not in (0, 8):
+                bad.append("a link, or no plain file: " + n)
+                continue
+            if inside in ("MacOS/MVP27", SDL + "Versions/A/SDL2") and mode & 0o111 != 0o111:
+                bad.append("can't be started, its rights are %o: %s" % (mode & 0o777, n))
+            if n in shared:
+                with z.open(i) as a, w.open(shared[n]) as b:
+                    ok, sums[inside] = same(a, b)
+                if not ok:
+                    bad.append("not the same as in the Windows release: " + n)
+                    data = b"" if i.file_size > 1 << 28 else z.read(i)
+                else:
+                    continue
+            else:
+                data = small[n] = z.read(i)
+                sums[inside] = hashlib.sha256(data).digest()
+            if inside in MAC_FINE:
+                data = data.replace(MAC_FINE[inside], b"\0")
+            for r, what in private:
+                seen = set()                               # each text once
+                for d in (data, n.encode()):
+                    for m in r.finditer(d):
+                        if m.group(0) not in seen:
+                            seen.add(m.group(0))
+                            bad.append("%s in %s: %r" % (what, n, d[max(0, m.start() - 20):m.end() + 30]))
+            if disc:
+                p = os.path.join(t, "%d_%s" % (len(look), os.path.basename(n)))
+                open(p, "wb").write(data)
+                look.append(p)
+        get = lambda n: small.get(APP + n, b"")
+        prog = get("MacOS/MVP27")
+        if not arm64(prog) or b"__debug_info" in prog[:16384]:
+            bad.append("MacOS/MVP27 is not a program for Apple chips, or still has its debug data")
+        elif not signed(prog):
+            bad.append("MacOS/MVP27 is not signed")
+        if not arm64(get(SDL + "Versions/A/SDL2")):
+            bad.append("SDL2 is not for Apple chips")
+        if get("Resources/MVP27.icns")[:4] != b"icns":
+            bad.append("MVP27.icns is not a Mac icon")
+        version = lambda b: (re.findall(r"^Version (.+?)\s*$", b.decode("utf-8-sig", "replace"), re.M) + ["?"])[0]
+        mine, theirs = version(small.get("README.txt", b"")), version(w.read("README.txt"))
+        if mine != theirs or theirs == "?":
+            bad.append("README.txt is for version %s, the Windows release is %s" % (mine, theirs))
+        if re.search(rb"@[A-Z]+@", small.get("README.txt", b"")):
+            bad.append("README.txt still has a place to be filled in")
+        try:
+            info = plistlib.loads(get("Info.plist"))
+            for k, v in (("CFBundleIdentifier", "dev.ripalda.mvp27"), ("CFBundleExecutable", "MVP27"), ("CFBundleIconFile", "MVP27"), ("LSMinimumSystemVersion", "11.0"), ("CFBundleShortVersionString", (re.findall(r"^[\d.]*\d", theirs) + ["?"])[0])):
+                if info.get(k) != v:
+                    bad.append("Info.plist: %s is %r, not %r" % (k, info.get(k), v))
+        except Exception as e:
+            bad.append("Info.plist can't be read: %s" % e)
+        try:                                               # changed after it was signed: macOS would call the app damaged
+            seal = plistlib.loads(get("_CodeSignature/CodeResources"))["files2"]
+            for n in sorted(sums):
+                if n.startswith("Resources/") and seal.get(n, {}).get("hash2") != sums[n]:
+                    bad.append("not as it was when the app was signed: " + n)
+            bad += ["signed, but not in there: " + n for n in sorted(seal) if n.startswith("Resources/") and n not in sums]
+            if SDL[:-1] not in seal:
+                bad.append("the signature doesn't know SDL2.framework")
+        except Exception as e:
+            bad.append("the signature can't be read: %s" % e)
+        if disc:
+            for l in find_original(disc, look):
+                m = re.match(r"(\d+) \d+ (.*) <- (.*)", l)
+                if m and int(m[1]) > (2048 if m[2].endswith("_MVP27") else 0):
+                    bad.append("%s bytes of the disc's %s in %s" % (m[1], m[3], os.path.basename(m[2])))
+                if not m:
+                    print(l)
+    for b in bad[:60]:
+        print("NO:", b)
+    print("%s: %d files, %d of them the same as in the Windows release, %d bytes (%d MB below the limit)%s%s%s" % (os.path.basename(name), len(names), len(shared), size, (LIMIT - size) >> 20,
+        "" if words else ", no private words looked for", "" if disc else ", not compared with the disc", ": REFUSED, %d reasons" % len(bad) if bad else ": OK"))
+    return not bad
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("out", nargs="?")
     p.add_argument("--check")
-    p.add_argument("--version", default="0.25-beta.3")
-    for o in ("exe", "sdl", "espn", "layouts", "pack", "disc", "raw-pack", "words"):
+    p.add_argument("--version", default="0.5")
+    for o in ("exe", "sdl", "espn", "layouts", "pack", "disc", "raw-pack", "words", "windows"):
         p.add_argument("--" + o)
+    p.add_argument("--user", action="append", default=[], help="with a Mac zip: a user name of another computer it was built on (this one's is known)")
     a = p.parse_args()
     if a.check:
+        with zipfile.ZipFile(a.check) as z:
+            mac = any(".app/" in n for n in z.namelist())
+        if mac and not a.windows:
+            p.error("a Mac zip needs --windows: the Windows release that it was made from")
+        if mac or a.windows:
+            sys.exit(0 if check_mac(a.check, a.windows, a.disc, a.raw_pack, a.words, a.user) else 1)
         sys.exit(0 if check(a.check, a.disc, a.raw_pack, a.words) else 1)
     if not all((a.out, a.exe, a.sdl, a.espn, a.layouts, a.pack)):
         p.error("OUT_DIR, --exe, --sdl, --espn, --layouts and --pack are needed")

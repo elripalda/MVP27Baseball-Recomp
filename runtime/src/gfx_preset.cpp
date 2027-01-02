@@ -9,7 +9,11 @@
 #include "settings.h"
 namespace {
 struct Preset { int res, aa, aniso, sharp, tex, shadow, shade, field, blur; bool round; };
+#if defined(__APPLE__)      // every dot costs far more there than the effects do (Ultra on an M6: 13 pictures a second at 4096 x 2688, 38 at 2048 x 1344, 60 at 1536 x 896): all of them, but no supersampling; Automatic Quality finds the size
+const Preset kPresets[6] = {{}, {1, 1, 4, 0, 1, 0, 0, 0, 0, false}, {2, 4, 8, 0, 2, 1, 1, 1, 1, true}, {2, 4, 16, 5, 2, 2, 2, 1, 1, true}, {2, 4, 16, 10, 3, 3, 3, 2, 1, true}, {1, 4, 4, 0, 1, 0, 0, 0, 0, false}};      // (the last: Handheld, as elsewhere)
+#else
 const Preset kPresets[6] = {{}, {1, 1, 4, 0, 1, 0, 0, 0, 0, false}, {2, 4, 8, 0, 2, 1, 1, 1, 1, true}, {0, 3, 16, 5, 2, 2, 2, 1, 1, true}, {4, 5, 16, 10, 3, 3, 3, 2, 1, true}, {1, 4, 4, 0, 1, 0, 0, 0, 0, false}};      // (the last: Handheld, for a small screen and a processor and graphics card that share little power)
+#endif
 std::string s_card; int s_mb = 0;
 int number_after(const std::string& s, const char* word) { size_t i = 0; while ((i = s.find(word, i)) != std::string::npos) { i += std::strlen(word); size_t k = i; while (k < s.size() && !std::isdigit((unsigned char)s[k]) && k - i < 4) k++; if (k < s.size() && std::isdigit((unsigned char)s[k])) return std::atoi(s.c_str() + k); } return 0; }
 }
